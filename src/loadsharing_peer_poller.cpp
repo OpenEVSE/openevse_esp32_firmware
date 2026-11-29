@@ -458,8 +458,10 @@ void LoadSharingPeerPoller::sendHttpBootstrap(const String& host, PeerConnection
     // filtered parse so document memory stays bounded even though /status has
     // ~90 keys -- an unfiltered parse overflowed and left the peer stuck
     // offline (bootstrap never completed).
-    MongooseString bodyStr = response->body();
-    String body = bodyStr.toString();
+    // Parse straight from Mongoose's receive buffer: copying the ~2.4 KB body
+    // into a String first needs a second contiguous block, which a no-PSRAM
+    // board in a full group may not have (crash service #33).
+    MongooseString body = response->body();
 
     if (!this->mergeStatusPayload(host, conn, body.c_str(), body.length())) {
       conn.state = PeerConnectionState::HTTP_FAILED;
@@ -974,8 +976,10 @@ void LoadSharingPeerPoller::sendPeerConfigFetch(const String& host, const String
     // /config is large; filter to just the identity and current-limit fields
     // to bound memory. min_current_hard / max_current_soft are the peer's
     // normal EVSE limits (== evse.getMinCurrent()/getMaxConfiguredCurrent()).
-    MongooseString bodyStr = response->body();
-    String body = bodyStr.toString();
+    // Parsed straight from Mongoose's receive buffer, not copied into a String
+    // first: /config is ~4 KB, and the copy needs a second block that size
+    // while the original is still held (crash service #33).
+    MongooseString body = response->body();
 
     JsonDocument filter;
     filter["wifi_serial"] = true;
@@ -986,7 +990,7 @@ void LoadSharingPeerPoller::sendPeerConfigFetch(const String& host, const String
 
     JsonDocument doc;
     DeserializationError error =
-        deserializeJson(doc, body, DeserializationOption::Filter(filter));
+        deserializeJson(doc, body.c_str(), body.length(), DeserializationOption::Filter(filter));
     if (error) {
       DBUGF("LoadSharingPeerPoller: [%s] Config parse error: %s",
             host.c_str(), error.c_str());
