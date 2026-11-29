@@ -1084,7 +1084,7 @@ paths:
         Issue a single-use nonce, valid for 15 seconds, for a request between load sharing
         peers. The peer signs the request with `loadsharing_group_key` and sends
         `Authorization: OpenEVSE-Peer v1.<nonce>.<mac>`. A signed request reaches only
-        `GET /status`, `GET /config`, `GET /ws`, `POST /loadsharing/peers`, and the load
+        `GET /status`, `GET /config`, `GET /ws`, `GET /loadsharing/ws`, `POST /loadsharing/peers`, and the load
         sharing fields of `POST /config`.
 
         Needs no authentication, because a nonce is useless without the group key.
@@ -1109,6 +1109,27 @@ paths:
               schema:
                 $ref: '#/components/schemas/Message'
       operationId: getLoadSharingNonce
+      tags:
+        - Load Sharing
+  /loadsharing/ws:
+    get:
+      operationId: loadSharingPeerUpdates
+      summary: Load sharing peer stream
+      description: |
+        WebSocket that load sharing peers poll each other on. It carries only the fields
+        a peer reads: `amp`, `voltage`, `pilot`, `vehicle`, `state`, `config_version` and
+        `config_hash`. A full status frame is sent on connect, then each change.
+
+        The controller sends `{"loadsharing": {"target_current": <amps>}}` on this socket
+        to deliver a member's allocation.
+
+        A peer whose connection to this path never opens (firmware that predates it
+        answers with a 404) is polled on `/ws` instead.
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Error
       tags:
         - Load Sharing
   /loadsharing/discover:
