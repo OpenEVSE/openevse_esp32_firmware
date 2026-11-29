@@ -49,11 +49,33 @@ PN532::PN532() : MicroTasks::Task() {
 }
 
 void PN532::begin() {
-    Wire.begin(I2C_SDA, I2C_SCL);
     // I2C presence probe: a reader ACKs its address even when RFID isn't
     // enabled, so the UI can report whether one is connected.
-    probeReader();
+    detect();
+    start();
+}
+
+bool PN532::detect() {
+    if (!_wire_ready) {
+        Wire.begin(I2C_SDA, I2C_SCL);
+        _wire_ready = true;
+    }
+    return probeReader();
+}
+
+void PN532::start() {
     MicroTask.startTask(this);
+}
+
+void PN532::stop() {
+    // InAutoPoll is one-shot per command, so not sending another one is
+    // enough to stop the field; just forget any session state.
+    MicroTask.stopTask(this);
+    status = DeviceStatus::NOT_ACTIVE;
+    listen = false;
+    listenAck = false;
+    hasContact = false;
+    pollCount = 0;
 }
 
 bool PN532::probeReader() {

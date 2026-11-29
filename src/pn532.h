@@ -26,6 +26,7 @@ private:
     bool listen = false;
     bool _reader_present = false;   // probed once on the I2C bus at boot
     bool _timer_scanning = false;   // true while a scheduler timer window needs scanning
+    bool _wire_ready = false;
 
     void initialize();
     void poll();
@@ -46,6 +47,10 @@ public:
     bool readerPresent() override;
     bool probeReader() override;
     void setTimerScanning(bool active) override { _timer_scanning = active; }
+    const char *readerType() override { return "pn532"; }
+    bool detect() override;
+    void start() override;
+    void stop() override;
 };
 
 extern PN532 pn532;

@@ -50,8 +50,23 @@ RC522Reader::RC522Reader(uint8_t ss_pin, uint8_t rst_pin, SPIClass *spi)
 void RC522Reader::begin() {
     // SPI presence probe at boot so the UI can report reader connected/disconnected
     // even when RFID is disabled in config.
-    probeReader();
+    detect();
+    start();
+}
+
+void RC522Reader::start() {
     MicroTask.startTask(this);
+}
+
+void RC522Reader::stop() {
+    if (_initialized) {
+        _mfrc522.PCD_AntennaOff();
+    }
+    MicroTask.stopTask(this);
+    _initialized = false;
+    _has_contact = false;
+    _last_uid.clear();
+    _next_retry_at = 0;
 }
 
 bool RC522Reader::probeReader() {

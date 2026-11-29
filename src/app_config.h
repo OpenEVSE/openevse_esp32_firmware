@@ -98,6 +98,8 @@ extern String ocpp_idtag;
 
 // RFID storage
 extern String rfid_storage;
+// RFID reader hardware, multi-reader builds only: "auto" or a driver id
+extern String rfid_type;
 
 // Time
 extern String time_zone;

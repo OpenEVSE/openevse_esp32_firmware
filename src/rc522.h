@@ -68,6 +68,10 @@ public:
             MicroTask.wakeTask(this);
         }
     }
+    const char *readerType() override { return "rc522"; }
+    bool detect() override { return probeReader(); }
+    void start() override;
+    void stop() override;
 };
 
 extern RC522Reader rc522;
