@@ -30,3 +30,17 @@ TEST_CASE("a legacy peer stays legacy") {
   CHECK(loadsharing_ws_fall_back(true, false));
   CHECK(loadsharing_ws_fall_back(true, true));
 }
+
+TEST_CASE("a keepalive is due once the stream has been quiet for the interval") {
+  // The shortest heartbeat timeout a group can set is 5 s.
+  CHECK(LOADSHARING_WS_KEEPALIVE_MS < 5000);
+  CHECK_FALSE(loadsharing_ws_keepalive_due(1000, 1000));
+  CHECK_FALSE(loadsharing_ws_keepalive_due(1000 + LOADSHARING_WS_KEEPALIVE_MS - 1, 1000));
+  CHECK(loadsharing_ws_keepalive_due(1000 + LOADSHARING_WS_KEEPALIVE_MS, 1000));
+}
+
+TEST_CASE("the keepalive timer survives millis() rollover") {
+  unsigned long last = 0xFFFFFFFFUL - 500;
+  CHECK_FALSE(loadsharing_ws_keepalive_due(last + 1000, last));
+  CHECK(loadsharing_ws_keepalive_due(last + LOADSHARING_WS_KEEPALIVE_MS, last));
+}

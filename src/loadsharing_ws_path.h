@@ -25,4 +25,15 @@ inline bool loadsharing_ws_fall_back(bool legacy, bool opened)
   return legacy || !opened;
 }
 
+// The slim stream only carries events that hold a field a peer reads, and an
+// idle charger can go 30 s without one. The poller marks a peer stale after
+// the group's heartbeat timeout (5 s at the least), so a quiet stream is sent
+// a small status frame this often.
+#define LOADSHARING_WS_KEEPALIVE_MS 2000UL
+
+inline bool loadsharing_ws_keepalive_due(unsigned long now, unsigned long lastSent)
+{
+  return (long)(now - (lastSent + LOADSHARING_WS_KEEPALIVE_MS)) >= 0;
+}
+
 #endif // LOADSHARING_WS_PATH_H

@@ -58,6 +58,7 @@ typedef const __FlashStringHelper *fstr_t;
 #include "limit.h"
 #include "loadsharing_types.h"
 #include "loadsharing_peer_poller.h"
+#include "loadsharing_ws_path.h"
 #include "boost.h"
 #include "notifications.h"
 #include "web_auth.h"
@@ -2305,6 +2306,37 @@ static bool loadsharing_ws_slim(JsonDocument &src, JsonDocument &dst)
   return any;
 }
 
+static unsigned long loadsharing_ws_last_sent = 0;
+
+static void loadsharing_ws_send(JsonDocument &slim)
+{
+  String json;
+  serializeJson(slim, json);
+  if(http_server_started) {
+    http_server.sendAll("/loadsharing/ws", json);
+  } else if(https_server_started) {
+    https_server.sendAll("/loadsharing/ws", json);
+  }
+  loadsharing_ws_last_sent = millis();
+}
+
+// Keeps an idle peer from going stale on the poller (see
+// LOADSHARING_WS_KEEPALIVE_MS). Built from the EVSE getters rather than
+// buildStatus(), which allocates the whole /status document.
+static void loadsharing_ws_keepalive()
+{
+  if(!loadsharing_ws_keepalive_due(millis(), loadsharing_ws_last_sent)) {
+    return;
+  }
+  JsonDocument slim;
+  slim["amp"] = evse.getAmps() * AMPS_SCALE_FACTOR;
+  slim["voltage"] = evse.getVoltage() * VOLTS_SCALE_FACTOR;
+  slim["pilot"] = evse.getChargeCurrent();
+  slim["vehicle"] = evse.isVehicleConnected() ? 1 : 0;
+  slim["state"] = evse.getEvseState();
+  loadsharing_ws_send(slim);
+}
+
 static void onLoadSharingWsConnect(MongooseHttpWebSocketConnection *connection)
 {
   if(false == wsAuthorise(connection)) {
@@ -2861,6 +2893,8 @@ void
 web_server_loop() {
   Profile_Start(web_server_loop);
 
+  loadsharing_ws_keepalive();
+
   // Do we need to restart the WiFi?
   if(wifiRestartTime > 0 && millis() > wifiRestartTime) {
     wifiRestartTime = 0;
@@ -2899,12 +2933,6 @@ void web_server_event(JsonDocument &event)
   // carries one of them.
   JsonDocument slim;
   if(loadsharing_ws_slim(event, slim)) {
-    String slimJson;
-    serializeJson(slim, slimJson);
-    if(http_server_started) {
-      http_server.sendAll("/loadsharing/ws", slimJson);
-    } else if(https_server_started) {
-      https_server.sendAll("/loadsharing/ws", slimJson);
-    }
+    loadsharing_ws_send(slim);
   }
 }
