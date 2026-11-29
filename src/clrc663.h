@@ -1,5 +1,5 @@
 /*
- * NXP CLRC663 (and register-compatible MFRC630/MFRC631/SLRC610) RFID reader
+ * NXP CLRC663 (and register-compatible MFRC630/MFRC631) RFID reader
  * over SPI. Reads ISO/IEC 14443A UIDs (MIFARE Classic/Ultralight/DESFire,
  * NTAG, ...); no authentication or memory access, the UID is the credential.
  *

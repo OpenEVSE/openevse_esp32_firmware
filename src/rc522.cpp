@@ -56,6 +56,9 @@ void RC522Reader::begin() {
 
 void RC522Reader::start() {
     MicroTask.startTask(this);
+    // stopTask() parks the task forever and startTask() doesn't reschedule
+    // it, so wake it explicitly or a re-selected reader would never poll.
+    MicroTask.wakeTask(this);
 }
 
 void RC522Reader::stop() {

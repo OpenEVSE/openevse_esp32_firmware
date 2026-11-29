@@ -118,6 +118,9 @@ bool CLRC663Reader::detect() {
 
 void CLRC663Reader::start() {
     MicroTask.startTask(this);
+    // stopTask() parks the task forever and startTask() doesn't reschedule
+    // it, so wake it explicitly or a re-selected reader would never poll.
+    MicroTask.wakeTask(this);
 }
 
 void CLRC663Reader::stop() {
@@ -201,8 +204,8 @@ void CLRC663Reader::readFifo(uint8_t *data, uint8_t len) {
 // ---------------------------------------------------------------------------
 
 bool CLRC663Reader::versionOk(uint8_t version) {
-    // CLRC66301 reports 0x18, CLRC66302/03 ("plus") 0x1A; MFRC630/631 and
-    // SLRC610 share the family code. A floating MISO reads 0x00 or 0xFF.
+    // CLRC66301 reports 0x18, CLRC66302/03 ("plus") 0x1A; MFRC630/631 share
+    // the family code. A floating MISO reads 0x00 or 0xFF.
     return (version & 0xF8) == 0x18;
 }
 

@@ -65,12 +65,29 @@ bool PN532::detect() {
 
 void PN532::start() {
     MicroTask.startTask(this);
+    // stopTask() parks the task forever and startTask() doesn't reschedule
+    // it, so wake it explicitly or a re-selected reader would never poll.
+    MicroTask.wakeTask(this);
 }
 
 void PN532::stop() {
-    // InAutoPoll is one-shot per command, so not sending another one is
-    // enough to stop the field; just forget any session state.
     MicroTask.stopTask(this);
+    if (readerPresent()) {
+        // Abort any InAutoPoll in progress (ACK frame), then switch the RF
+        // field off (RFConfiguration, CfgItem 0x01 = 0x00) so it can't
+        // interfere with another reader. NXP manual pages 30 and 101.
+        static const uint8_t Abort [] = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};
+        static const uint8_t RfOff [] = {0x00, 0xFF, 0x04, 0xFC,
+                                         0xD4, 0x32, 0x01, 0x00,
+                                         0xF9};
+        Wire.beginTransmission(PN532_I2C_ADDRESS);
+        Wire.write(Abort, sizeof(Abort));
+        Wire.endTransmission();
+        delay(2);
+        Wire.beginTransmission(PN532_I2C_ADDRESS);
+        Wire.write(RfOff, sizeof(RfOff));
+        Wire.endTransmission();
+    }
     status = DeviceStatus::NOT_ACTIVE;
     listen = false;
     listenAck = false;
