@@ -94,6 +94,7 @@ TEST_CASE("a peer credential reaches only the routes load sharing uses") {
   CHECK(peer_auth_scope_allows("GET", "/status"));
   CHECK(peer_auth_scope_allows("GET", "/config"));
   CHECK(peer_auth_scope_allows("GET", "/ws"));
+  CHECK(peer_auth_scope_allows("GET", "/loadsharing/ws"));
   CHECK(peer_auth_scope_allows("POST", "/config"));
   CHECK(peer_auth_scope_allows("POST", "/loadsharing/peers"));
 

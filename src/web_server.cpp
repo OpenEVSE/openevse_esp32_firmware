@@ -2319,11 +2319,6 @@ static void onLoadSharingWsConnect(MongooseHttpWebSocketConnection *connection)
   connection->send(json);
 }
 
-static void onLoadSharingWsFrame(MongooseHttpWebSocketConnection *connection, int flags, uint8_t *data, size_t len)
-{
-  // Peers only listen on this stream.
-}
-
 void onWsConnect(MongooseHttpWebSocketConnection *connection)
 {
   if(false == wsAuthorise(connection)) {
@@ -2744,7 +2739,9 @@ static void registerWebServerRoutes(MongooseHttpServer &server, bool isHttps)
 
   // onWsConnect() applies the auth gate; see wsAuthorise().
   server.on("/ws", onWsFrame)->onConnect(onWsConnect);
-  server.on("/loadsharing/ws", onLoadSharingWsFrame)->onConnect(onLoadSharingWsConnect);
+  // Incoming frames are handled as on /ws: the controller sends each member
+  // its allocation ({"loadsharing": {"target_current": ...}}) on this socket.
+  server.on("/loadsharing/ws", onWsFrame)->onConnect(onLoadSharingWsConnect);
 
   // Setup load sharing endpoints
   web_server_load_sharing_setup(server);
