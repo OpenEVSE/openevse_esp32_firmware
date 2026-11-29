@@ -71,7 +71,8 @@ bool peer_auth_verify(const std::string &key, const std::string &method,
 
 bool peer_auth_scope_allows(const std::string &method, const std::string &path) {
   if(method == "GET") {
-    return path == "/status" || path == "/config" || path == "/ws";
+    return path == "/status" || path == "/config" || path == "/ws" ||
+           path == "/loadsharing/ws";
   }
   if(method == "POST") {
     return path == "/config" || path == "/loadsharing/peers";

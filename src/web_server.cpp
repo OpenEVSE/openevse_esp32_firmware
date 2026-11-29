@@ -2282,6 +2282,48 @@ static bool wsAuthorise(MongooseHttpWebSocketConnection *connection)
   return false;
 }
 
+// --- Load-sharing peer stream (/loadsharing/ws) ---------------------------
+// A load-sharing peer reads seven fields from this charger's status
+// (LoadSharingPeerPoller::mergeStatusPayload). On /ws it was sent the full
+// ~2.3 KB status on connect and every UI event after it, and in a full mesh
+// each charger holds one such stream per peer. Crash service #33.
+static const char *const LOADSHARING_WS_FIELDS[] = {
+  "amp", "voltage", "pilot", "vehicle", "state", "config_version", "config_hash"
+};
+
+// Copy the load-sharing fields present in `src` into `dst`; false if none are.
+static bool loadsharing_ws_slim(JsonDocument &src, JsonDocument &dst)
+{
+  bool any = false;
+  for(const char *key : LOADSHARING_WS_FIELDS) {
+    JsonVariant v = src[key];
+    if(!v.isNull()) {
+      dst[key] = v;
+      any = true;
+    }
+  }
+  return any;
+}
+
+static void onLoadSharingWsConnect(MongooseHttpWebSocketConnection *connection)
+{
+  if(false == wsAuthorise(connection)) {
+    return;
+  }
+  JsonDocument full;
+  buildStatus(full);
+  JsonDocument slim;
+  loadsharing_ws_slim(full, slim);
+  String json;
+  serializeJson(slim, json);
+  connection->send(json);
+}
+
+static void onLoadSharingWsFrame(MongooseHttpWebSocketConnection *connection, int flags, uint8_t *data, size_t len)
+{
+  // Peers only listen on this stream.
+}
+
 void onWsConnect(MongooseHttpWebSocketConnection *connection)
 {
   if(false == wsAuthorise(connection)) {
@@ -2702,6 +2744,7 @@ static void registerWebServerRoutes(MongooseHttpServer &server, bool isHttps)
 
   // onWsConnect() applies the auth gate; see wsAuthorise().
   server.on("/ws", onWsFrame)->onConnect(onWsConnect);
+  server.on("/loadsharing/ws", onLoadSharingWsFrame)->onConnect(onLoadSharingWsConnect);
 
   // Setup load sharing endpoints
   web_server_load_sharing_setup(server);
@@ -2853,5 +2896,18 @@ void web_server_event(JsonDocument &event)
     http_server.sendAll("/ws", json);
   } else if(https_server_started) {
     https_server.sendAll("/ws", json);
+  }
+
+  // Load-sharing peers get only the fields they read, and only when the event
+  // carries one of them.
+  JsonDocument slim;
+  if(loadsharing_ws_slim(event, slim)) {
+    String slimJson;
+    serializeJson(slim, slimJson);
+    if(http_server_started) {
+      http_server.sendAll("/loadsharing/ws", slimJson);
+    } else if(https_server_started) {
+      https_server.sendAll("/loadsharing/ws", slimJson);
+    }
   }
 }

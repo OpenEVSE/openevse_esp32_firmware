@@ -23,6 +23,11 @@
 #include <MongooseHttp.h>
 #include <memory>
 
+// Peers' slim status stream (web_server.cpp): only the fields
+// mergeStatusPayload() reads, instead of the full /ws status and every UI
+// event. Prototype for crash service #33.
+#define LOADSHARING_WS_PATH "/loadsharing/ws"
+
 // Wait before re-sending a config push the member refused (401/403), or that
 // failed for any other reason. Without a wait the push repeats every tick.
 #define CONFIG_PUSH_AUTH_BACKOFF_MS   30000UL
@@ -386,12 +391,12 @@ String LoadSharingPeerPoller::getPeerWsUrl(const String& host) {
   String base = getPeerBaseUrl(host);
   // http(s):// -> ws(s)://
   if (base.startsWith("https://")) {
-    return "wss://" + base.substring(8) + "/ws";
+    return "wss://" + base.substring(8) + LOADSHARING_WS_PATH;
   }
   if (base.startsWith("http://")) {
-    return "ws://" + base.substring(7) + "/ws";
+    return "ws://" + base.substring(7) + LOADSHARING_WS_PATH;
   }
-  return "ws://" + base + "/ws";
+  return "ws://" + base + LOADSHARING_WS_PATH;
 }
 
 void LoadSharingPeerPoller::startHttpBootstrap(const String& host, PeerConnection& conn) {
@@ -516,7 +521,7 @@ void LoadSharingPeerPoller::startWebSocketConnection(const String& host, PeerCon
   conn.lastReconnectTime = millis();
 
   uint32_t generation = ++conn.authGeneration;
-  loadSharingAuthorisePeerRequest(getPeerBaseUrl(host), "GET", "/ws", "",
+  loadSharingAuthorisePeerRequest(getPeerBaseUrl(host), "GET", LOADSHARING_WS_PATH, "",
                                   [this, host, generation](const String& authorization) {
     auto it = this->_connections.find(host);
     if (it == this->_connections.end()) {
