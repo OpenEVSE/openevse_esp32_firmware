@@ -392,6 +392,11 @@ properties:
   rfid_reader:
     type: integer
     description: '`1` when an RFID reader is present. Only on builds with RFID'
+  rfid_reader_type:
+    type: string
+    description: >-
+      RFID reader driver in use (`pn532`, `rc522`, `clrc663`); empty while a
+      multi-reader build has not found one. Only on builds with RFID
   rfid_failure:
     type: integer
     description: Number of RFID reader communication failures. Only on builds with RFID

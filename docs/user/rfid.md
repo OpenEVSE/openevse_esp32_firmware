@@ -1,15 +1,47 @@
 # RFID
 
-With an NFC reader fitted (PN532 on I2C, or MFRC522/RC522 on SPI), the charger
-can require a card/tag scan before it will charge — useful for shared driveways,
-workplaces, and multi-tenant parking.
+With an NFC reader fitted (PN532 on I2C, or MFRC522/RC522 or NXP CLRC663 on
+SPI), the charger can require a card/tag scan before it will charge — useful for
+shared driveways, workplaces, and multi-tenant parking.
 
-Stock `openevse_wifi_v1` builds use the PN532. For RC522, build with
-`pio run -e openevse_wifi_v1_rc522` (SPI pins configurable via `RC522_*` build
-flags in `platformio.ini`). The stock env defaults `RC522_RST_PIN` to GPIO4 so
-RC522 reset does not share GPIO22 (I2C SCL / MCP9808).
+## Supported readers and builds
 
-The reader's SPI version register is checked independently of card detection.
+| Build | Readers |
+|---|---|
+| `openevse_wifi_v1_16mb` | **All three**, chosen at runtime (see below) |
+| `openevse_wifi_v1` (4 MB) | PN532 |
+| `openevse_wifi_v1_rc522` (4 MB) | RC522 |
+| any env + `-D ENABLE_CLRC663` | CLRC663 |
+
+The SPI readers use the RFID header on the VSPI pins: **SCK = IO18, MISO = IO19,
+MOSI = IO23, chip-select (NSS / SDA) = IO5**; RC522 reset is IO4 (so it doesn't
+share GPIO22, I2C SCL / MCP9808). These are the defaults whenever an env doesn't
+set the `CLRC663_*` / `RC522_*` pin flags. The CLRC663's PDOWN pin is optional
+(`-D CLRC663_PDOWN_PIN=<gpio>`); most breakouts pull it low.
+
+The CLRC663 driver reads the UID of any ISO/IEC 14443A card or tag (MIFARE
+Classic / Ultralight / DESFire, NTAG, phone wallets that emulate one). UIDs are
+formatted the same way on every reader, so tags registered on one reader keep
+working after a swap to another.
+
+### Choosing the reader (16 MB builds)
+
+Settings → RFID → **Reader hardware** lists *Auto-detect* plus every driver in
+the build (config `rfid_type`; the list comes from `rfid_types` in `/config`).
+
+- **Auto-detect** (default) probes PN532 (I2C), then CLRC663, then RC522 at boot
+  and uses the first one that answers. If none does, detection is retried every
+  5 s while RFID is enabled — including straight after it is switched on.
+  Once a reader is found it is kept until reboot or a change of setting.
+- Picking a specific reader skips detection; if it isn't answering, the status
+  shows a reader failure and the driver keeps retrying.
+
+`/status` reports the driver in use as `rfid_reader_type`, and the RFID page
+shows it on the reader badge.
+
+## Reader health
+
+The SPI readers' version register is checked independently of card detection.
 Polling is spaced by 250 ms; three invalid version reads indicate a lost reader,
 and failed initialization is retried after 5 seconds. Verify these timings and
 reader recovery with real hardware before production deployment.

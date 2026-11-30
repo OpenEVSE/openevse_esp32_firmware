@@ -562,6 +562,21 @@ properties:
   rfid_storage:
     type: string
     description: Stored RFID tags
+  rfid_type:
+    type: string
+    description: >-
+      RFID reader hardware: `auto` (detect) or one of `rfid_types`. Only on
+      builds that carry more than one reader driver
+    default: auto
+  rfid_types:
+    type: array
+    readOnly: true
+    items:
+      type: string
+      enum: [pn532, clrc663, rc522]
+    description: >-
+      Reader drivers in this build, in auto-detect order. Only on builds that
+      carry more than one reader driver
   www_certificate_id:
     type: string
     description: Id of the certificate used for HTTPS, empty to serve plain HTTP
