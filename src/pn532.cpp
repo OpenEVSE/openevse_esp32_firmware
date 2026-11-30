@@ -43,6 +43,7 @@
 #define PN532_CMD_INAUTOPOLL_RESPONSE 0x61
 
 #define I2C_READ_BUFFSIZE 35 //might increase later
+#define PN532_STOP_ATTEMPTS 3 //I2C writes tried per frame when shutting down
 
 PN532::PN532() : MicroTasks::Task() {
     
@@ -80,13 +81,28 @@ void PN532::stop() {
         static const uint8_t RfOff [] = {0x00, 0xFF, 0x04, 0xFC,
                                          0xD4, 0x32, 0x01, 0x00,
                                          0xF9};
-        Wire.beginTransmission(PN532_I2C_ADDRESS);
-        Wire.write(Abort, sizeof(Abort));
-        Wire.endTransmission();
-        delay(2);
-        Wire.beginTransmission(PN532_I2C_ADDRESS);
-        Wire.write(RfOff, sizeof(RfOff));
-        Wire.endTransmission();
+        // A NACK means the PN532 was busy and didn't take the frame, so retry
+        // a few times (bounded: < 10 ms total). stop() can't report failure;
+        // if every attempt fails the field may stay on until the next init.
+        bool aborted = false;
+        for (uint8_t i = 0; i < PN532_STOP_ATTEMPTS && !aborted; i++) {
+            Wire.beginTransmission(PN532_I2C_ADDRESS);
+            Wire.write(Abort, sizeof(Abort));
+            aborted = (Wire.endTransmission() == 0);
+            delay(2);
+        }
+        bool rfOff = false;
+        for (uint8_t i = 0; i < PN532_STOP_ATTEMPTS && !rfOff; i++) {
+            if (i) {
+                delay(2);
+            }
+            Wire.beginTransmission(PN532_I2C_ADDRESS);
+            Wire.write(RfOff, sizeof(RfOff));
+            rfOff = (Wire.endTransmission() == 0);
+        }
+        if (!rfOff) {
+            DBUGLN(F("[rfid] PN532 did not accept RF-off"));
+        }
     }
     status = DeviceStatus::NOT_ACTIVE;
     listen = false;
