@@ -58,8 +58,6 @@ struct PeerConnection {
   bool wsAuthPending;                 // True while fetching the WebSocket credential
   uint32_t authGeneration;            // Identifies the latest attempt awaiting a credential
   uint32_t configVersionFetched;      // Peer config_version at last /config fetch
-  bool wsLegacy;                      // Peer predates /loadsharing/ws: poll it on /ws (loadsharing_ws_path.h)
-  bool wsOpened;                      // The current stream attempt completed the WebSocket upgrade
   LoadSharingDemandState demandState; // Persistent under-draw cap for allocation
 
   PeerConnection() :
@@ -84,9 +82,7 @@ struct PeerConnection {
     authRejected(false),
     wsAuthPending(false),
     authGeneration(0),
-    configVersionFetched(0),
-    wsLegacy(false),
-    wsOpened(false)
+    configVersionFetched(0)
   {}
 
   ~PeerConnection() {
@@ -268,7 +264,7 @@ private:
    * @param host Peer connection key (host)
    * @return WebSocket URL
    */
-  String getPeerWsUrl(const String& host, bool legacy);
+  String getPeerWsUrl(const String& host);
 
   /**
    * @brief Check if peer should be marked offline due to stale data

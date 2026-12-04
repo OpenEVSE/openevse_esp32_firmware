@@ -23,7 +23,6 @@
 #include <MongooseHttp.h>
 #include <memory>
 
-#include "loadsharing_ws_path.h"
 
 // Wait before re-sending a config push the member refused (401/403), or that
 // failed for any other reason. Without a wait the push repeats every tick.
@@ -114,6 +113,13 @@ unsigned long LoadSharingPeerPoller::loop(MicroTasks::WakeReason reason) {
       if (!peer.isJoined()) {
         continue;  // discovery owns the online flag for non-members
       }
+      if (_groupState->isMember()) {
+        // A member doesn't poll (see syncPeerList). It hears from the group
+        // only through its controller's allocations, so the group counts as
+        // online while those keep arriving.
+        peer.setOnline(!_groupState->isFailsafeActive());
+        continue;
+      }
       bool online = false;
       auto it = _connections.find(peer.getHostPort());
       if (it != _connections.end()) {
@@ -188,9 +194,15 @@ void LoadSharingPeerPoller::syncPeerList() {
   // polled over HTTP/WebSocket: the local device reports its own state
   // directly, and discovered-but-not-joined peers derive their online status
   // from mDNS discovery rather than a live connection.
+  //
+  // A member polls nobody. Only the controller needs the members' status (to
+  // allocate), and it sends each member its allocation on the socket it
+  // already holds to it; the member's failsafe runs off those allocations.
+  // Members polling back doubled every station's sockets (crash service #33).
   std::vector<String> currentHosts;
+  bool member = _groupState->isMember();
   for (const auto& peer : peerList) {
-    if (_groupState->isLocalHost(peer.getHost()) || !peer.isJoined()) {
+    if (member || _groupState->isLocalHost(peer.getHost()) || !peer.isJoined()) {
       continue;
     }
     currentHosts.push_back(peer.getHostPort());
@@ -384,8 +396,14 @@ String LoadSharingPeerPoller::getPeerBaseUrl(const String& host) {
   return "http://" + host;
 }
 
-String LoadSharingPeerPoller::getPeerWsUrl(const String& host, bool legacy) {
-  const char *path = loadsharing_ws_path(legacy);
+// A peer reads only these status fields (mergeStatusPayload). Asking /ws for
+// just these keeps each stream small; firmware without the filter ignores the
+// query and sends the full status, which the filtered parse copes with.
+static const char *const PEER_WS_PATH =
+    "/ws?fields=amp,voltage,pilot,vehicle,state,config_version,config_hash";
+
+String LoadSharingPeerPoller::getPeerWsUrl(const String& host) {
+  const char *path = PEER_WS_PATH;
   String base = getPeerBaseUrl(host);
   // http(s):// -> ws(s)://
   if (base.startsWith("https://")) {
@@ -519,7 +537,7 @@ void LoadSharingPeerPoller::startWebSocketConnection(const String& host, PeerCon
   conn.lastReconnectTime = millis();
 
   uint32_t generation = ++conn.authGeneration;
-  loadSharingAuthorisePeerRequest(getPeerBaseUrl(host), "GET", loadsharing_ws_path(conn.wsLegacy), "",
+  loadSharingAuthorisePeerRequest(getPeerBaseUrl(host), "GET", "/ws", "",
                                   [this, host, generation](const String& authorization) {
     auto it = this->_connections.find(host);
     if (it == this->_connections.end()) {
@@ -565,7 +583,6 @@ void LoadSharingPeerPoller::connectWebSocket(const String& host, PeerConnection&
     auto it = this->_connections.find(host);
     if (it != this->_connections.end()) {
       it->second.state = PeerConnectionState::WS_CONNECTED;
-      it->second.wsOpened = true;
       it->second.lastConnectedTime = millis();
       it->second.lastMessageTime = millis();
       // retryCount is reset on the first message, not here. A peer that refuses
@@ -581,21 +598,14 @@ void LoadSharingPeerPoller::connectWebSocket(const String& host, PeerConnection&
           host.c_str(), code, reason ? reason : "");
     auto it = this->_connections.find(host);
     if (it != this->_connections.end()) {
-      PeerConnection& c = it->second;
-      if (!c.wsLegacy && loadsharing_ws_fall_back(c.wsLegacy, c.wsOpened)) {
-        DBUGF("LoadSharingPeerPoller: [%s] no %s, falling back to %s", host.c_str(),
-              LOADSHARING_WS_SLIM_PATH, LOADSHARING_WS_LEGACY_PATH);
-      }
-      c.wsLegacy = loadsharing_ws_fall_back(c.wsLegacy, c.wsOpened);
-      c.state = PeerConnectionState::WS_FAILED;
-      c.retryCount++;
-      c.lastReconnectTime = millis();
+      it->second.state = PeerConnectionState::WS_FAILED;
+      it->second.retryCount++;
+      it->second.lastReconnectTime = millis();
     }
   });
 
   // Build WebSocket URL from the peer's reachable base (see getPeerBaseUrl).
-  String wsUrl = getPeerWsUrl(host, conn.wsLegacy);
-  conn.wsOpened = false;
+  String wsUrl = getPeerWsUrl(host);
 
   DBUGF("LoadSharingPeerPoller: [%s] Connecting to WebSocket %s", host.c_str(), wsUrl.c_str());
 
@@ -623,7 +633,6 @@ void LoadSharingPeerPoller::checkWebSocketConnection(const String& host, PeerCon
     if (conn.state != PeerConnectionState::WS_CONNECTED) {
       DBUGF("LoadSharingPeerPoller: [%s] WebSocket handshake complete", host.c_str());
       conn.state = PeerConnectionState::WS_CONNECTED;
-      conn.wsOpened = true;
       conn.lastConnectedTime = millis();
       conn.lastMessageTime = millis();
       // retryCount is reset on the first message (see the onOpen callback)
@@ -634,9 +643,6 @@ void LoadSharingPeerPoller::checkWebSocketConnection(const String& host, PeerCon
     unsigned long now = millis();
     if ((long)(now - (conn.lastReconnectTime + _http_timeout_ms)) >= 0) {
       DBUGF("LoadSharingPeerPoller: [%s] WebSocket connection timeout", host.c_str());
-      // Not opened in time on the slim stream: treat as older firmware too, in
-      // case its 404 reached us as a stall rather than a close.
-      conn.wsLegacy = loadsharing_ws_fall_back(conn.wsLegacy, conn.wsOpened);
       conn.state = PeerConnectionState::WS_FAILED;
       conn.retryCount++;
       conn.lastReconnectTime = now;
@@ -707,8 +713,11 @@ bool LoadSharingPeerPoller::mergeStatusPayload(const String& host, PeerConnectio
     conn.statusCache.setConfigHash(doc["config_hash"].as<String>());
   }
 
-  // Notify that peer status has changed
-  loadsharing_status_version++;
+  // Notify that peer status has changed. An empty frame is a heartbeat from a
+  // filtered stream (ws_field_filter.h): the peer is alive, nothing changed.
+  if (doc.size() > 0) {
+    loadsharing_status_version++;
+  }
 
   conn.lastMessageTime = millis();
   return true;

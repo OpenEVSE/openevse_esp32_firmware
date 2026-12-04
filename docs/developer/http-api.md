@@ -28,7 +28,7 @@ throttle is active) and `403` (CSRF guard). The details are in the
 | Logs and energy | `/logs`, `/logs/export`, `/energy/raw`, `/energy/daily`, `/energy/weekly`, `/energy/monthly`, `/energy/annual`, `/emeter` |
 | RFID | `/rfid/users`, `/rfid/add` |
 | Notifications | `/notifications`, `/notifications/ack` |
-| Load sharing | `/loadsharing/peers`, `/loadsharing/peers/{host}`, `/loadsharing/discover`, `/loadsharing/status`, `/loadsharing/ws` |
+| Load sharing | `/loadsharing/peers`, `/loadsharing/peers/{host}`, `/loadsharing/discover`, `/loadsharing/status` |
 | Relay and cable | `/relay/reset`, `/relay/recovery`, `/cabletemp` |
 | Integrations | `/mqtt`, `/tesla/vehicles`, `/teslaveh` (legacy alias), `/emoncms/describe` |
 | Network and system | `/scan`, `/apoff`, `/restart`, `/reset`, `/certificates` |

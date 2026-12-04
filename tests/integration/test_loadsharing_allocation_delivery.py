@@ -81,8 +81,28 @@ def test_member_receives_allocations_from_controller(multi_instance_group):
     assert ok, f"member never received an allocation (still in failsafe): {status}"
 
 
+@pytest.mark.timeout(180)
+def test_only_the_controller_polls(multi_instance_group):
+    """The controller polls each member; a member does not poll back. It
+    learns the controller is there from the allocations it receives."""
+    pairs = multi_instance_group(2)
+    member_url = pairs[1]["native_url"]
+    form_group(pairs, HEARTBEAT_TIMEOUT_S)
+
+    ok, status = member_stays_out_of_failsafe(member_url, 2, 100)
+    assert ok, f"member never received an allocation: {status}"
+
+    status = requests.get(f"{member_url}/loadsharing/status", timeout=5).json()
+    controller = [p for p in status["peers"] if p.get("joined") and not p.get("isLocal")]
+    assert controller, f"member has no joined entry for its controller: {status['peers']}"
+    for p in controller:
+        # A connection error means the member tried to poll the controller.
+        assert "error" not in p, f"member tried to poll its controller: {p}"
+        assert p["online"], f"member should show its controller online: {p}"
+
+
 @pytest.mark.timeout(150)
-def test_idle_member_stays_online_on_slim_stream(multi_instance_group):
+def test_idle_member_stays_online_on_filtered_stream(multi_instance_group):
     """An idle member sends few status events of its own. With a short
     heartbeat timeout the controller must still hear from it often enough to
     keep it online."""
@@ -91,16 +111,21 @@ def test_idle_member_stays_online_on_slim_stream(multi_instance_group):
     member_port = pairs[1]["native_port"]
     form_group(pairs, 5)
 
+    # The member is added as localhost:<port>. Once discovery identifies it,
+    # the controller replaces that entry with its mDNS name and reconnects,
+    # so wait for the member to be online under that name before holding.
     deadline = time.time() + 60
-    online = False
-    while time.time() < deadline and not online:
+    online, peer = False, None
+    while time.time() < deadline:
         try:
             status = requests.get(f"{controller_url}/loadsharing/status", timeout=5).json()
-            online, _ = peer_online(status, member_port)
+            online, peer = peer_online(status, member_port)
+            if online and not peer["host"].startswith("localhost:"):
+                break
         except requests.RequestException:
             pass
         time.sleep(1.0)
-    assert online, "member never came online on the controller"
+    assert online, f"member never came online on the controller: {peer}"
 
     end = time.time() + 20
     while time.time() < end:

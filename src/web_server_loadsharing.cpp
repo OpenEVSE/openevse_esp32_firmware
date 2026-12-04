@@ -525,9 +525,11 @@ void handleLoadSharingStatus(MongooseHttpServerRequest *request, MongooseHttpSer
   // Explain an active failsafe. Any offline member derates the whole group, so
   // name the members responsible rather than leaving the user to infer it.
   if (loadSharingGroupState.isFailsafeActive()) {
+    // A member doesn't poll its peers, so it can only report the missing
+    // allocation, not which station caused it.
     String offlineHosts;
     for (const auto& peerInfo : peersList) {
-      if (peerInfo.joined && !peerInfo.online) {
+      if (peerInfo.joined && !peerInfo.online && !loadSharingGroupState.isMember()) {
         if (!offlineHosts.isEmpty()) offlineHosts += ", ";
         offlineHosts += peerInfo.hostname;
       }

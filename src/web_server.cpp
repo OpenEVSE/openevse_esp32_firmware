@@ -7,6 +7,8 @@
 #include "certificates.h"
 
 #include <string>
+#include <vector>
+#include <algorithm>
 
 typedef const __FlashStringHelper *fstr_t;
 
@@ -58,7 +60,7 @@ typedef const __FlashStringHelper *fstr_t;
 #include "limit.h"
 #include "loadsharing_types.h"
 #include "loadsharing_peer_poller.h"
-#include "loadsharing_ws_path.h"
+#include "ws_field_filter.h"
 #include "boost.h"
 #include "notifications.h"
 #include "web_auth.h"
@@ -2283,72 +2285,87 @@ static bool wsAuthorise(MongooseHttpWebSocketConnection *connection)
   return false;
 }
 
-// --- Load-sharing peer stream (/loadsharing/ws) ---------------------------
-// A load-sharing peer reads seven fields from this charger's status
-// (LoadSharingPeerPoller::mergeStatusPayload). On /ws it was sent the full
-// ~2.3 KB status on connect and every UI event after it, and in a full mesh
-// each charger holds one such stream per peer. Crash service #33.
-static const char *const LOADSHARING_WS_FIELDS[] = {
-  "amp", "voltage", "pilot", "vehicle", "state", "config_version", "config_hash"
+// --- /ws field filter (ws_field_filter.h) ---------------------------------
+// A client that connected to /ws?fields=... is recorded here by its Mongoose
+// connection id. Ids are never reused, so an entry left by a closed client
+// can't be mistaken for a new one; such entries are dropped on the next walk.
+struct WsFieldFilter {
+  unsigned long id;
+  std::string fields;
+  uint32_t lastSent;
 };
+static std::vector<WsFieldFilter> ws_field_filters;
 
-// Copy the load-sharing fields present in `src` into `dst`; false if none are.
-static bool loadsharing_ws_slim(JsonDocument &src, JsonDocument &dst)
+// Copy the fields of `src` that `fields` selects into `dst`; false if none.
+static bool ws_field_filter_apply(const std::string &fields, JsonDocument &src, JsonDocument &dst)
 {
   bool any = false;
-  for(const char *key : LOADSHARING_WS_FIELDS) {
-    JsonVariant v = src[key];
-    if(!v.isNull()) {
-      dst[key] = v;
+  for(JsonPair kv : src.as<JsonObject>()) {
+    if(ws_field_filter_wants(fields, kv.key().c_str())) {
+      dst[kv.key()] = kv.value();
       any = true;
     }
   }
   return any;
 }
 
-static unsigned long loadsharing_ws_last_sent = 0;
-
-static void loadsharing_ws_send(JsonDocument &slim)
+// Call `fn` for every open /ws client with its filter (nullptr if it has
+// none), then drop the filters of clients that have gone.
+template <typename Fn>
+static void ws_for_each_client(Fn fn)
 {
-  String json;
-  serializeJson(slim, json);
-  if(http_server_started) {
-    http_server.sendAll("/loadsharing/ws", json);
-  } else if(https_server_started) {
-    https_server.sendAll("/loadsharing/ws", json);
-  }
-  loadsharing_ws_last_sent = millis();
-}
-
-// Keeps an idle peer from going stale on the poller (see
-// LOADSHARING_WS_KEEPALIVE_MS). Built from the EVSE getters rather than
-// buildStatus(), which allocates the whole /status document.
-static void loadsharing_ws_keepalive()
-{
-  if(!loadsharing_ws_keepalive_due(millis(), loadsharing_ws_last_sent)) {
+  if(!http_server_started && !https_server_started) {
     return;
   }
-  JsonDocument slim;
-  slim["amp"] = evse.getAmps() * AMPS_SCALE_FACTOR;
-  slim["voltage"] = evse.getVoltage() * VOLTS_SCALE_FACTOR;
-  slim["pilot"] = evse.getChargeCurrent();
-  slim["vehicle"] = evse.isVehicleConnected() ? 1 : 0;
-  slim["state"] = evse.getEvseState();
-  loadsharing_ws_send(slim);
+  std::vector<unsigned long> live;
+  for(mg_connection *c = Mongoose.getMgr()->conns; c != nullptr; c = c->next) {
+    if(!c->is_websocket || c->is_closing ||
+       MongooseHttpWebSocketConnection::Type != c->data[MONGOOSE_SOCKET_TYPE]) {
+      continue;
+    }
+    MongooseHttpWebSocketConnection *to = (MongooseHttpWebSocketConnection *)c->fn_data;
+    if(!to->uri().equals("/ws")) {
+      continue;
+    }
+    WsFieldFilter *filter = nullptr;
+    for(auto &f : ws_field_filters) {
+      if(f.id == c->id) {
+        filter = &f;
+        live.push_back(c->id);
+        break;
+      }
+    }
+    fn(to, filter);
+  }
+  if(live.size() != ws_field_filters.size()) {
+    ws_field_filters.erase(std::remove_if(ws_field_filters.begin(), ws_field_filters.end(),
+      [&live](const WsFieldFilter &f) {
+        return std::find(live.begin(), live.end(), f.id) == live.end();
+      }), ws_field_filters.end());
+  }
 }
 
-static void onLoadSharingWsConnect(MongooseHttpWebSocketConnection *connection)
+// Filtered clients that have been sent nothing for WS_FIELD_FILTER_HEARTBEAT_MS
+// get an empty frame, so a load-sharing poller sees the peer is still there.
+static void ws_field_filter_heartbeat()
 {
-  if(false == wsAuthorise(connection)) {
+  if(ws_field_filters.empty()) {
     return;
   }
-  JsonDocument full;
-  buildStatus(full);
-  JsonDocument slim;
-  loadsharing_ws_slim(full, slim);
-  String json;
-  serializeJson(slim, json);
-  connection->send(json);
+  uint32_t now = millis();
+  bool due = false;
+  for(const auto &f : ws_field_filters) {
+    due = due || ws_field_filter_heartbeat_due(now, f.lastSent);
+  }
+  if(!due) {
+    return;
+  }
+  ws_for_each_client([now](MongooseHttpWebSocketConnection *to, WsFieldFilter *filter) {
+    if(filter && ws_field_filter_heartbeat_due(now, filter->lastSent)) {
+      to->send("{}");
+      filter->lastSent = now;
+    }
+  });
 }
 
 void onWsConnect(MongooseHttpWebSocketConnection *connection)
@@ -2369,8 +2386,17 @@ void onWsConnect(MongooseHttpWebSocketConnection *connection)
   // multiplies into a burst of full-status sends against connections that
   // never asked for one, straight into send buffers with no backpressure.
   String json;
-  json.reserve(measureJson(doc) + 1);
-  serializeJson(doc, json);
+  String spec = connection->getParam("fields");
+  std::string fields;
+  if(ws_field_filter_parse(spec.c_str(), spec.length(), fields)) {
+    JsonDocument part;
+    ws_field_filter_apply(fields, doc, part);
+    serializeJson(part, json);
+    ws_field_filters.push_back({ connection->getConnection()->id, std::move(fields), (uint32_t)millis() });
+  } else {
+    json.reserve(measureJson(doc) + 1);
+    serializeJson(doc, json);
+  }
   connection->send(json);
 }
 
@@ -2771,9 +2797,6 @@ static void registerWebServerRoutes(MongooseHttpServer &server, bool isHttps)
 
   // onWsConnect() applies the auth gate; see wsAuthorise().
   server.on("/ws", onWsFrame)->onConnect(onWsConnect);
-  // Incoming frames are handled as on /ws: the controller sends each member
-  // its allocation ({"loadsharing": {"target_current": ...}}) on this socket.
-  server.on("/loadsharing/ws", onWsFrame)->onConnect(onLoadSharingWsConnect);
 
   // Setup load sharing endpoints
   web_server_load_sharing_setup(server);
@@ -2893,7 +2916,7 @@ void
 web_server_loop() {
   Profile_Start(web_server_loop);
 
-  loadsharing_ws_keepalive();
+  ws_field_filter_heartbeat();
 
   // Do we need to restart the WiFi?
   if(wifiRestartTime > 0 && millis() > wifiRestartTime) {
@@ -2922,17 +2945,21 @@ void web_server_event(JsonDocument &event)
   // Drop any client that has stopped draining before adding to its backlog.
   diagnostics_ws_reap();
 
-  // One call covers both listeners (shared manager), see web_server_send_all()
-  if(http_server_started) {
-    http_server.sendAll("/ws", json);
-  } else if(https_server_started) {
-    https_server.sendAll("/ws", json);
-  }
-
-  // Load-sharing peers get only the fields they read, and only when the event
-  // carries one of them.
-  JsonDocument slim;
-  if(loadsharing_ws_slim(event, slim)) {
-    loadsharing_ws_send(slim);
-  }
+  // One walk covers both listeners (shared manager), see web_server_send_all().
+  // A client that asked for some fields (ws_field_filter.h) gets only those,
+  // and nothing if the event has none of them.
+  uint32_t now = millis();
+  ws_for_each_client([&](MongooseHttpWebSocketConnection *to, WsFieldFilter *filter) {
+    if(nullptr == filter) {
+      to->send(json);
+      return;
+    }
+    JsonDocument part;
+    if(ws_field_filter_apply(filter->fields, event, part)) {
+      String partJson;
+      serializeJson(part, partJson);
+      to->send(partJson);
+      filter->lastSent = now;
+    }
+  });
 }

@@ -172,6 +172,26 @@ paths:
       description: |
         As the state changes on the EVSE a websocket frame will be sent over the socket.
         The frame will contain a JSON document conntaining only the updated state.
+
+        A client that wants only some fields passes them in `fields`. It is then sent
+        only those fields, in the status sent on connect and in each update, and an
+        update with none of them is not sent. A filtered client that has been sent
+        nothing for 2 s is sent `{}`, so it can tell the station is still there.
+        Firmware without the filter ignores `fields` and sends everything.
+
+        Load sharing uses this: the controller polls each member with
+        `fields=amp,voltage,pilot,vehicle,state,config_version,config_hash`, and sends
+        the member its allocation on the same socket as
+        `{"loadsharing": {"target_current": <amps>}}`.
+      parameters:
+        - name: fields
+          in: query
+          required: false
+          description: |
+            Comma-separated top-level status fields to send, for example
+            `amp,state`. Names hold only letters, digits and `_`; others are ignored.
+          schema:
+            type: string
       responses:
         '200':
           description: OK
@@ -1084,7 +1104,7 @@ paths:
         Issue a single-use nonce, valid for 15 seconds, for a request between load sharing
         peers. The peer signs the request with `loadsharing_group_key` and sends
         `Authorization: OpenEVSE-Peer v1.<nonce>.<mac>`. A signed request reaches only
-        `GET /status`, `GET /config`, `GET /ws`, `GET /loadsharing/ws`, `POST /loadsharing/peers`, and the load
+        `GET /status`, `GET /config`, `GET /ws`, `POST /loadsharing/peers`, and the load
         sharing fields of `POST /config`.
 
         Needs no authentication, because a nonce is useless without the group key.
@@ -1109,27 +1129,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Message'
       operationId: getLoadSharingNonce
-      tags:
-        - Load Sharing
-  /loadsharing/ws:
-    get:
-      operationId: loadSharingPeerUpdates
-      summary: Load sharing peer stream
-      description: |
-        WebSocket that load sharing peers poll each other on. It carries only the fields
-        a peer reads: `amp`, `voltage`, `pilot`, `vehicle`, `state`, `config_version` and
-        `config_hash`. A full status frame is sent on connect, then each change.
-
-        The controller sends `{"loadsharing": {"target_current": <amps>}}` on this socket
-        to deliver a member's allocation.
-
-        A peer whose connection to this path never opens (firmware that predates it
-        answers with a 404) is polled on `/ws` instead.
-      responses:
-        '200':
-          description: OK
-        '400':
-          description: Error
       tags:
         - Load Sharing
   /loadsharing/discover:
