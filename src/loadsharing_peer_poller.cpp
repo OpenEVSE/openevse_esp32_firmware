@@ -23,6 +23,7 @@
 #include <MongooseHttp.h>
 #include <memory>
 
+
 // Wait before re-sending a config push the member refused (401/403), or that
 // failed for any other reason. Without a wait the push repeats every tick.
 #define CONFIG_PUSH_AUTH_BACKOFF_MS   30000UL
@@ -112,6 +113,13 @@ unsigned long LoadSharingPeerPoller::loop(MicroTasks::WakeReason reason) {
       if (!peer.isJoined()) {
         continue;  // discovery owns the online flag for non-members
       }
+      if (_groupState->isMember()) {
+        // A member doesn't poll (see syncPeerList). It hears from the group
+        // only through its controller's allocations, so the group counts as
+        // online while those keep arriving.
+        peer.setOnline(!_groupState->isFailsafeActive());
+        continue;
+      }
       bool online = false;
       auto it = _connections.find(peer.getHostPort());
       if (it != _connections.end()) {
@@ -186,9 +194,15 @@ void LoadSharingPeerPoller::syncPeerList() {
   // polled over HTTP/WebSocket: the local device reports its own state
   // directly, and discovered-but-not-joined peers derive their online status
   // from mDNS discovery rather than a live connection.
+  //
+  // A member polls nobody. Only the controller needs the members' status (to
+  // allocate), and it sends each member its allocation on the socket it
+  // already holds to it; the member's failsafe runs off those allocations.
+  // Members polling back doubled every station's sockets (crash service #33).
   std::vector<String> currentHosts;
+  bool member = _groupState->isMember();
   for (const auto& peer : peerList) {
-    if (_groupState->isLocalHost(peer.getHost()) || !peer.isJoined()) {
+    if (member || _groupState->isLocalHost(peer.getHost()) || !peer.isJoined()) {
       continue;
     }
     currentHosts.push_back(peer.getHostPort());
@@ -382,16 +396,23 @@ String LoadSharingPeerPoller::getPeerBaseUrl(const String& host) {
   return "http://" + host;
 }
 
+// A peer reads only these status fields (mergeStatusPayload). Asking /ws for
+// just these keeps each stream small; firmware without the filter ignores the
+// query and sends the full status, which the filtered parse copes with.
+static const char *const PEER_WS_PATH =
+    "/ws?fields=amp,voltage,pilot,vehicle,state,config_version,config_hash";
+
 String LoadSharingPeerPoller::getPeerWsUrl(const String& host) {
+  const char *path = PEER_WS_PATH;
   String base = getPeerBaseUrl(host);
   // http(s):// -> ws(s)://
   if (base.startsWith("https://")) {
-    return "wss://" + base.substring(8) + "/ws";
+    return "wss://" + base.substring(8) + path;
   }
   if (base.startsWith("http://")) {
-    return "ws://" + base.substring(7) + "/ws";
+    return "ws://" + base.substring(7) + path;
   }
-  return "ws://" + base + "/ws";
+  return "ws://" + base + path;
 }
 
 void LoadSharingPeerPoller::startHttpBootstrap(const String& host, PeerConnection& conn) {
@@ -458,8 +479,10 @@ void LoadSharingPeerPoller::sendHttpBootstrap(const String& host, PeerConnection
     // filtered parse so document memory stays bounded even though /status has
     // ~90 keys -- an unfiltered parse overflowed and left the peer stuck
     // offline (bootstrap never completed).
-    MongooseString bodyStr = response->body();
-    String body = bodyStr.toString();
+    // Parse straight from Mongoose's receive buffer: copying the ~2.4 KB body
+    // into a String first needs a second contiguous block, which a no-PSRAM
+    // board in a full group may not have (crash service #33).
+    MongooseString body = response->body();
 
     if (!this->mergeStatusPayload(host, conn, body.c_str(), body.length())) {
       conn.state = PeerConnectionState::HTTP_FAILED;
@@ -690,8 +713,11 @@ bool LoadSharingPeerPoller::mergeStatusPayload(const String& host, PeerConnectio
     conn.statusCache.setConfigHash(doc["config_hash"].as<String>());
   }
 
-  // Notify that peer status has changed
-  loadsharing_status_version++;
+  // Notify that peer status has changed. An empty frame is a heartbeat from a
+  // filtered stream (ws_field_filter.h): the peer is alive, nothing changed.
+  if (doc.size() > 0) {
+    loadsharing_status_version++;
+  }
 
   conn.lastMessageTime = millis();
   return true;
@@ -974,8 +1000,10 @@ void LoadSharingPeerPoller::sendPeerConfigFetch(const String& host, const String
     // /config is large; filter to just the identity and current-limit fields
     // to bound memory. min_current_hard / max_current_soft are the peer's
     // normal EVSE limits (== evse.getMinCurrent()/getMaxConfiguredCurrent()).
-    MongooseString bodyStr = response->body();
-    String body = bodyStr.toString();
+    // Parsed straight from Mongoose's receive buffer, not copied into a String
+    // first: /config is ~4 KB, and the copy needs a second block that size
+    // while the original is still held (crash service #33).
+    MongooseString body = response->body();
 
     JsonDocument filter;
     filter["wifi_serial"] = true;
@@ -986,7 +1014,7 @@ void LoadSharingPeerPoller::sendPeerConfigFetch(const String& host, const String
 
     JsonDocument doc;
     DeserializationError error =
-        deserializeJson(doc, body, DeserializationOption::Filter(filter));
+        deserializeJson(doc, body.c_str(), body.length(), DeserializationOption::Filter(filter));
     if (error) {
       DBUGF("LoadSharingPeerPoller: [%s] Config parse error: %s",
             host.c_str(), error.c_str());
