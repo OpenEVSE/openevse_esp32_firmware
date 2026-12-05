@@ -59,7 +59,8 @@ private:
 
   // Query timing configuration
   unsigned long _poll_interval_ms;           // How often task wakes (default 2000ms)
-  unsigned long _discovery_interval_ms;      // How often to start new queries (default 60000ms)
+  unsigned long _discovery_interval_ms;      // How often to start new queries while the group is not settled (default 10000ms)
+  unsigned long _settled_interval_ms;        // How often once every member is online with a known id (default 60000ms)
   unsigned long _last_discovery_time;        // When last query was initiated
   unsigned long _query_timeout_ms;           // How long to wait for query results (default 5000ms)
 
@@ -90,6 +91,10 @@ private:
    */
   bool pollAsyncQuery();
 
+  // Query interval for the current group state: the fast interval while
+  // members are missing, the slow one once LoadSharingGroupState::isSettled().
+  unsigned long currentDiscoveryInterval() const;
+
   /**
    * @brief Process results from completed async query
    *
@@ -114,11 +119,14 @@ public:
    * @param poll_interval_ms Task wake interval in milliseconds (default: 2000ms)
    * @param discovery_interval_ms How often to start new queries (default: 10000ms)
    * @param query_timeout_ms Query timeout in milliseconds (default: 5000ms)
+   * @param settled_interval_ms How often to query once the group is settled
+   *        (LoadSharingGroupState::isSettled()) (default: 60000ms)
    */
   LoadSharingDiscoveryTask(unsigned long cacheTtl = 60000,
                            unsigned long poll_interval_ms = 2000,
                            unsigned long discovery_interval_ms = 10000,
-                           unsigned long query_timeout_ms = 5000);
+                           unsigned long query_timeout_ms = 5000,
+                           unsigned long settled_interval_ms = 60000);
 
   /**
    * @brief Begin the task (starts in MicroTasks scheduler)

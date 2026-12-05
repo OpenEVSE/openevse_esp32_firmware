@@ -14,6 +14,8 @@ enum class SchedulerFeature : uint8_t {
   OCPP,     // OCPP-managed charging (placeholder)
   RFID,     // Require RFID authentication
   Current,  // Set charge current (feature_value = amps)
+  Reboot,   // Point-in-time trigger: reboot EVSE + WiFi unless charging.
+            // Not part of the window plan (see buildSchedule).
 };
 
 // Session limit applied while the timer window is active.
@@ -166,6 +168,7 @@ class Scheduler : public MicroTasks::Task
         uint32_t _feature_value;
         SchedulerLimitType _limit_type;
         uint32_t _limit_value;
+        bool _enabled;
 
         EventInstance _nextEvents[SCHEDULER_DAYS_IN_A_WEEK];
       public:
@@ -242,6 +245,11 @@ class Scheduler : public MicroTasks::Task
         uint32_t getLimitValue() { return _limit_value; }
         void setLimitValue(uint32_t v) { _limit_value = v; }
 
+        // A disabled event is kept (and saved) but left out of the weekly
+        // plan, so the event before it stays in force (#1403).
+        bool isEnabled() { return _enabled; }
+        void setEnabled(bool enabled) { _enabled = enabled; }
+
         bool isValid() {
           return SCHEDULER_EVENT_NULL != _id;
         }
@@ -278,7 +286,18 @@ class Scheduler : public MicroTasks::Task
     SchedulerFeature _activeFeature;
     SchedulerLimitType _activeLimitType;
 
+    // Next scheduled reboot (epoch seconds, 0 = none), used only to choose the
+    // task's wake delay. Whether a reboot is due is decided from the events
+    // themselves, never from this cache, so a deleted or edited rule can't fire.
+    time_t _nextRebootAt;
+    // Reboot occurrences at or before this time have been dealt with (fired,
+    // skipped or reported missed). 0 = none yet. Moved to "now" on every
+    // schedule change, so editing a rule never fires it retroactively.
+    time_t _rebootCheckedUntil;
+
     void buildSchedule();
+    void computeNextReboot(time_t now);
+    void handleReboot(time_t now);
     bool commit();
     EventInstance &getCurrentEvent();
     bool findEvent(uint32_t id, Event **event);
