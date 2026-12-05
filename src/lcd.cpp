@@ -578,7 +578,7 @@ void LcdTask::displayStateLine(uint8_t evseState, unsigned long &nextUpdate)
       // Line 0 "SAFETY ERROR "
       // Line 1 "GROUND FAULT "
       showText(0, 0, "SAFETY ERROR", true);
-      showText(0, 1, "GROUND FAULT", true);
+      showText(0, 1, "GFCI TRIPPED", true);
       _updateStateDisplay = false;
       break;
 
