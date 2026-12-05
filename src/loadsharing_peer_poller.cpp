@@ -825,6 +825,10 @@ bool LoadSharingPeerPoller::isPeerConnected(const String& host) const {
   return it->second.state == PeerConnectionState::WS_CONNECTED;
 }
 
+bool LoadSharingPeerPoller::isPolling(const String& host) const {
+  return _connections.find(host) != _connections.end();
+}
+
 std::vector<std::pair<String, LoadSharingPeerStatus>> LoadSharingPeerPoller::getAllOnlinePeerStatuses() const {
   std::vector<std::pair<String, LoadSharingPeerStatus>> result;
 

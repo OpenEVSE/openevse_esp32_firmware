@@ -492,6 +492,10 @@ void handleLoadSharingStatus(MongooseHttpServerRequest *request, MongooseHttpSer
         statusObj["max_current"] = evse.getMaxConfiguredCurrent();
         statusObj["priority"] = fullPeer->getPriority();
       } else {
+        // Whether this device holds a poll connection to the peer. Only the
+        // controller polls, so on a member this is false for every peer.
+        peerObj["polled"] = loadSharingPeerPoller.isPolling(peerInfo.hostname);
+
         // Surface why a joined member is unusable. Without this an unresolvable
         // hostname just reads as offline, and the resulting group failsafe has
         // no visible cause.

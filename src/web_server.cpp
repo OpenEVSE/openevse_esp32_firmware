@@ -2389,7 +2389,10 @@ void onWsConnect(MongooseHttpWebSocketConnection *connection)
   String spec = connection->getParam("fields");
   std::string fields;
   if(ws_field_filter_parse(spec.c_str(), spec.length(), fields)) {
+    // An object from the start, so a filter matching nothing sends {} (the
+    // filtered heartbeat's shape) rather than an empty document's null.
     JsonDocument part;
+    part.to<JsonObject>();
     ws_field_filter_apply(fields, doc, part);
     serializeJson(part, json);
     ws_field_filters.push_back({ connection->getConnection()->id, std::move(fields), (uint32_t)millis() });

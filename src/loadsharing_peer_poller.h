@@ -437,6 +437,14 @@ public:
   bool isPeerConnected(const String& host) const;
 
   /**
+   * @brief Check if this device polls the peer at all
+   *
+   * @param host Peer hostname/IP
+   * @return true if the peer has a connection entry, whatever its state
+   */
+  bool isPolling(const String& host) const;
+
+  /**
    * @brief Get all online peers with cached status
    *
    * @return Vector of <host, status> pairs for peers in WS_CONNECTED state

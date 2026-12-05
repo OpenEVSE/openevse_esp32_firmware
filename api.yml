@@ -3543,6 +3543,12 @@ components:
         joined:
           type: boolean
           description: True if this peer is joined to the load sharing group (manually configured).
+        polled:
+          type: boolean
+          description: |
+            True if this device holds a poll connection to the peer, whatever its state.
+            Only the group controller polls, so this is false for every peer on a member.
+            Absent for the local device.
         last_seen:
           type: integer
           description: Seconds since boot when the peer was last seen (millis/1000).

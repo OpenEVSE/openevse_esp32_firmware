@@ -96,9 +96,18 @@ def test_only_the_controller_polls(multi_instance_group):
     controller = [p for p in status["peers"] if p.get("joined") and not p.get("isLocal")]
     assert controller, f"member has no joined entry for its controller: {status['peers']}"
     for p in controller:
-        # A connection error means the member tried to poll the controller.
-        assert "error" not in p, f"member tried to poll its controller: {p}"
+        # polled is true whenever a poll connection exists, whether or not
+        # it ever succeeded.
+        assert p.get("polled") is False, f"member polls its controller: {p}"
         assert p["online"], f"member should show its controller online: {p}"
+
+    # And the controller does poll the member, so the field can tell the two
+    # apart.
+    status = requests.get(f"{pairs[0]['native_url']}/loadsharing/status", timeout=5).json()
+    members = [p for p in status["peers"] if p.get("joined") and not p.get("isLocal")]
+    assert members, f"controller has no joined member: {status['peers']}"
+    for p in members:
+        assert p.get("polled") is True, f"controller does not poll its member: {p}"
 
 
 @pytest.mark.timeout(150)
@@ -114,18 +123,22 @@ def test_idle_member_stays_online_on_filtered_stream(multi_instance_group):
     # The member is added as localhost:<port>. Once discovery identifies it,
     # the controller replaces that entry with its mDNS name and reconnects,
     # so wait for the member to be online under that name before holding.
+    def discovered_and_online(online, peer):
+        return online and not peer["host"].startswith("localhost:")
+
     deadline = time.time() + 60
     online, peer = False, None
     while time.time() < deadline:
         try:
             status = requests.get(f"{controller_url}/loadsharing/status", timeout=5).json()
             online, peer = peer_online(status, member_port)
-            if online and not peer["host"].startswith("localhost:"):
+            if discovered_and_online(online, peer):
                 break
         except requests.RequestException:
             pass
         time.sleep(1.0)
-    assert online, f"member never came online on the controller: {peer}"
+    assert discovered_and_online(online, peer), \
+        f"member never came online on the controller under its discovered name: {peer}"
 
     end = time.time() + 20
     while time.time() < end:
