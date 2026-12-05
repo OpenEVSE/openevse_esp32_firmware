@@ -37,6 +37,7 @@
 #include "web_server.h"
 #include "flash_migrate.h"
 #include "input.h"
+#include "log_budget.h"
 #include "emoncms.h"
 #include "mqtt.h"
 #include "divert.h"
@@ -275,7 +276,15 @@ void setup()
   // the RAPI link to the EVSE controller on the OpenEVSE WiFi boards. Send
   // errors to the debug port instead and drop the rest. Set before begin(),
   // which already logs.
-  mg_log_set_fn([](char c, void *) { DEBUG_PORT.write(c); }, nullptr);
+  // Capped per second (log_budget.h): a send buffer that cannot grow makes
+  // Mongoose log once per byte of the reply, and those blocking UART writes
+  // held loopTask past the task watchdog (crash service #33).
+  mg_log_set_fn([](char c, void *) {
+    static LogBudget budget(2048, 1000);
+    if(budget.allow(millis())) {
+      DEBUG_PORT.write(c);
+    }
+  }, nullptr);
   mg_log_set(MG_LL_ERROR);
 
   // Initialise Mongoose networking library
