@@ -64,16 +64,28 @@ static bool isSameSubnet(const String& addr) {
 // Global instance
 LoadSharingDiscoveryTask loadSharingDiscoveryTask;
 
+unsigned long LoadSharingDiscoveryTask::currentDiscoveryInterval() const {
+  // Once every member is online with a known id there is nothing left to
+  // find, so browse rarely: a member that drops or changes address goes
+  // offline, which unsettles the group and restores the fast interval.
+  if (_groupState && _groupState->isSettled()) {
+    return _settled_interval_ms;
+  }
+  return _discovery_interval_ms;
+}
+
 LoadSharingDiscoveryTask::LoadSharingDiscoveryTask(unsigned long cacheTtl,
                                                    unsigned long poll_interval_ms,
                                                    unsigned long discovery_interval_ms,
-                                                   unsigned long query_timeout_ms)
+                                                   unsigned long query_timeout_ms,
+                                                   unsigned long settled_interval_ms)
   : MicroTasks::Task(),
     _cacheTtl(cacheTtl),
     _lastDiscovery(0),
     _cacheValid(false),
     _poll_interval_ms(poll_interval_ms),
     _discovery_interval_ms(discovery_interval_ms),
+    _settled_interval_ms(settled_interval_ms),
     _query_timeout_ms(query_timeout_ms),
     _last_discovery_time(0),
     _query_start_time(0),
@@ -107,7 +119,7 @@ unsigned long LoadSharingDiscoveryTask::loop(MicroTasks::WakeReason reason) {
     // boards. A manual trigger still runs a single query so the UI can browse
     // for peers before enabling.
     bool periodic_due = loadsharing_enabled &&
-                        (now - _last_discovery_time >= _discovery_interval_ms || _last_discovery_time == 0);
+                        (now - _last_discovery_time >= currentDiscoveryInterval() || _last_discovery_time == 0);
     if (_manual_trigger || periodic_due) {
       _manual_trigger = false;
       DBUGF("LoadSharingDiscoveryTask: Starting discovery iteration %lu", _discovery_count + 1);
@@ -225,10 +237,21 @@ bool LoadSharingDiscoveryTask::pollAsyncQuery() {
     };
 
     // Convert the library's DNS-SD snapshot into application peer records.
+    // Heap: on a no-PSRAM board in a full group the largest free block can be
+    // ~10 KB, and this pass briefly holds the library snapshot plus our peer
+    // records (Strings and a TXT map each). Keep it to those two copies: drop
+    // the previous results first, take the snapshot once, and reserve so the
+    // vector never reallocates (a reallocation copies every record, because
+    // String's move is not noexcept). Crash service #33.
+    _cachedPeers.clear();
+    _cachedPeers.shrink_to_fit();
+    const auto services = Mdns.services();
     std::vector<DiscoveredPeer> peers;
+    peers.reserve(services.size());
     std::vector<String> seenHostnames;  // Track to deduplicate/merge
+    seenHostnames.reserve(services.size());
 
-    for (const auto& r : Mdns.services()) {
+    for (const auto& r : services) {
       DiscoveredPeer peer;
 
       if (r.hostname.empty() || r.port == 0) continue;
@@ -318,7 +341,7 @@ bool LoadSharingDiscoveryTask::pollAsyncQuery() {
         mergePeer(peers[index], peer);
       } else {
         seenHostnames.push_back(peer.hostname);
-        peers.push_back(peer);
+        peers.push_back(std::move(peer));
       }
     }
 
@@ -346,12 +369,12 @@ bool LoadSharingDiscoveryTask::pollAsyncQuery() {
     DBUGF("LoadSharingDiscoveryTask: Query complete in %lu ms, found %u peers",
           elapsed, (unsigned int)peers.size());
 
-    // Update our cache with the new results
-    _cachedPeers = peers;
+    // Update our cache with the new results (moved, not copied)
+    _cachedPeers = std::move(peers);
     _lastDiscovery = millis();
     _cacheValid = true;
 
-    processQueryResults(peers);
+    processQueryResults(_cachedPeers);
 
     return true;  // Query is complete
   }
