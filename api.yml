@@ -172,6 +172,26 @@ paths:
       description: |
         As the state changes on the EVSE a websocket frame will be sent over the socket.
         The frame will contain a JSON document conntaining only the updated state.
+
+        A client that wants only some fields passes them in `fields`. It is then sent
+        only those fields, in the status sent on connect and in each update, and an
+        update with none of them is not sent. A filtered client that has been sent
+        nothing for 2 s is sent `{}`, so it can tell the station is still there.
+        Firmware without the filter ignores `fields` and sends everything.
+
+        Load sharing uses this: the controller polls each member with
+        `fields=amp,voltage,pilot,vehicle,state,config_version,config_hash`, and sends
+        the member its allocation on the same socket as
+        `{"loadsharing": {"target_current": <amps>}}`.
+      parameters:
+        - name: fields
+          in: query
+          required: false
+          description: |
+            Comma-separated top-level status fields to send, for example
+            `amp,state`. Names hold only letters, digits and `_`; others are ignored.
+          schema:
+            type: string
       responses:
         '200':
           description: OK
@@ -2653,6 +2673,87 @@ paths:
                 $ref: '#/components/schemas/Message'
         '429':
           $ref: '#/components/responses/InstallerLocked'
+  /installer/rapi:
+    post:
+      operationId: installerSetRapiConsoleUnlocked
+      summary: Lift or restore the RAPI console command filter for 30 minutes
+      description: |
+        With `unlocked: true`, the HTTP RAPI console (`/r`) accepts every
+        command, not only `$G`, `$F0` and `$FB`, for 30 minutes; unlocking
+        again restarts the 30 minutes. The setting is held in RAM, so a reboot
+        also clears it; `unlocked: false` restores the filter at once. RAPI
+        over MQTT keeps its filter either way. While the override is on, `/r`
+        lets a filtered command through only when the request carries
+        `X-Requested-With: OpenEVSE`; without it the command is still blocked.
+        Unlock, restore and expiry each write an event-log row (`notification`
+        id `rapi_console_unlocked`, `rapi_console_restored` or
+        `rapi_console_expired`). `GET /config` reports the state as
+        `rapi_console_unlocked` (this override),
+        `rapi_console_unlock_remaining` (seconds left, 0 when off) and
+        `rapi_console_unrestricted` (the override, or a build with
+        `ENABLE_FULL_RAPI`). Sends `X-Requested-With: OpenEVSE`.
+      tags:
+        - Installer
+      parameters:
+        - name: X-Requested-With
+          in: header
+          required: true
+          description: Required on every installer call, including Basic-auth clients. Any other value gets `403` with `{"msg":"csrf"}`.
+          schema:
+            type: string
+            enum:
+              - OpenEVSE
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - password
+                - unlocked
+              properties:
+                password:
+                  type: string
+                unlocked:
+                  type: boolean
+      responses:
+        '200':
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  msg:
+                    type: string
+                    example: ok
+                  unlocked:
+                    type: boolean
+                  unrestricted:
+                    type: boolean
+                  remaining:
+                    type: integer
+                    description: Seconds until the override lapses; 0 when it is off.
+        '400':
+          description: >-
+            Body is not valid JSON (`bad json`), or `unlocked` is missing or not a boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >-
+            Wrong password (`{"msg":"wrong password"}`), or the `X-Requested-With`
+            header is missing or not `OpenEVSE` (`{"msg":"csrf"}`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '429':
+          $ref: '#/components/responses/InstallerLocked'
   /update:
     post:
       operationId: updateFirmware
@@ -3268,6 +3369,14 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/Day'
+        enabled:
+          type: boolean
+          default: true
+          description: >-
+            A disabled event is kept and saved but left out of the weekly
+            plan, so the event before it stays in force. Omitted on write
+            means enabled. Always present on read (firmware that predates
+            the flag never reports it).
       required:
         - state
         - time
@@ -3442,6 +3551,12 @@ components:
         joined:
           type: boolean
           description: True if this peer is joined to the load sharing group (manually configured).
+        polled:
+          type: boolean
+          description: |
+            True if this device holds a poll connection to the peer, whatever its state.
+            Only the group controller polls, so this is false for every peer on a member.
+            Absent for the local device.
         last_seen:
           type: integer
           description: Seconds since boot when the peer was last seen (millis/1000).

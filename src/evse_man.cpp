@@ -13,6 +13,7 @@
 #include "debug.h"
 
 #include "event_log.h"
+#include "deadline_timer.h"
 #include "divert.h"
 #include "current_shaper.h"
 #include "manual.h"
@@ -98,19 +99,22 @@ bool EvseProperties::serialize(JsonObject &obj)
 EvseManager::Claim::Claim() :
   _client(EvseClient_NULL),
   _priority(0),
-  _properties()
+  _properties(),
+  _aboveDefault(false)
 {
 }
 
-bool EvseManager::Claim::claim(EvseClient client, int priority, EvseProperties &target)
+bool EvseManager::Claim::claim(EvseClient client, int priority, EvseProperties &target, bool aboveDefault)
 {
   if(_client != client ||
      _priority != priority ||
-     _properties != target)
+     _properties != target ||
+     _aboveDefault != aboveDefault)
   {
     _client = client;
     _priority = priority;
     _properties = target;
+    _aboveDefault = aboveDefault;
     return true;
   }
 
@@ -135,6 +139,7 @@ EvseManager::EvseManager(Stream &port, EventLog &eventLog) :
   _settingsChangedListener(this),
   _targetProperties(EvseState::Active),
   _hasClaims(false),
+  _charge_current_above_default(false),
   _evaluateClaims(true),
   _evaluateTargetState(false),
   _evseConnectRetryMs(EVSE_CONNECT_RETRY_MIN_MS),
@@ -189,6 +194,7 @@ bool EvseManager::evaluateClaims(EvseProperties &properties)
   _state_client = EvseClient_NULL;
   _charge_current_client = EvseClient_NULL;
   _max_current_client = EvseClient_NULL;
+  _charge_current_above_default = false;
 
   for(size_t i = 0; i < EVSE_MANAGER_MAX_CLIENT_CLAIMS; i++)
   {
@@ -218,6 +224,7 @@ bool EvseManager::evaluateClaims(EvseProperties &properties)
         properties.setChargeCurrent(claim.getChargeCurrent());
         chargeCurrentPriority = claim.getPriority();
         _charge_current_client = claim.getClient();
+        _charge_current_above_default = claim.allowsAboveDefault();
       }
 
       if(claim.getPriority() > maxCurrentPriority &&
@@ -276,17 +283,27 @@ bool EvseManager::setTargetState(EvseProperties &target)
     changeMade = true;
   }
 
-  // Work out what the max current should be
+  // Work out the charge current. The configured (soft) current is the
+  // default and caps every claim, except one marked aboveDefault (a manual
+  // override, a scheduled rule's own current): that may go up to the
+  // hardware max, as a volatile pilot that leaves the saved default alone.
   uint32_t charge_current = _monitor.getMaxConfiguredCurrent();
   DBUGVAR(charge_current);
-  if(UINT32_MAX != target.getMaxCurrent() && target.getMaxCurrent() < charge_current) {
-    charge_current = target.getMaxCurrent();
+  if(UINT32_MAX != target.getChargeCurrent())
+  {
+    uint32_t requested = target.getChargeCurrent();
+    if(requested < charge_current) {
+      charge_current = requested;
+    } else if(_charge_current_above_default) {
+      uint32_t hardware_max = _monitor.getMaxHardwareCurrent();
+      charge_current = (hardware_max > 0 && requested > hardware_max) ? hardware_max : requested;
+    }
   }
   DBUGVAR(charge_current);
 
-  // Work out the charge current
-  if(UINT32_MAX != target.getChargeCurrent() && target.getChargeCurrent() < charge_current) {
-    charge_current = target.getChargeCurrent();
+  // Then the max current (shaper, load sharing, limits) caps it
+  if(UINT32_MAX != target.getMaxCurrent() && target.getMaxCurrent() < charge_current) {
+    charge_current = target.getMaxCurrent();
   }
   DBUGVAR(charge_current);
 
@@ -365,6 +382,10 @@ unsigned long EvseManager::loop(MicroTasks::WakeReason reason)
   DBUGVAR(getActiveState().toString());
   DBUGVAR(_monitor.getEvseState());
   DBUGVAR(_monitor.getPilotState());
+
+  // Lapse the installer's RAPI console override on time even if nothing asks
+  // about it: the wake scheduled at the end of this loop lands here.
+  expireRapiConsoleUnlock();
 
   // If we are not connected yet try and connect to the EVSE module
   if(!_openevse.isConnected())
@@ -449,6 +470,12 @@ unsigned long EvseManager::loop(MicroTasks::WakeReason reason)
     _evaluateTargetState = false;
     setTargetState(_targetProperties);
   }
+
+  // Wake again when the RAPI console override is due to lapse.
+  if(_rapiConsoleUnlockUntil) {
+    int32_t left = (int32_t)(_rapiConsoleUnlockUntil - millis());
+    return left > 0 ? (unsigned long)left : 1;
+  }
   return MicroTask.Infinate;
 }
 
@@ -460,7 +487,7 @@ bool EvseManager::begin()
   return true;
 }
 
-bool EvseManager::claim(EvseClient client, int priority, EvseProperties &target)
+bool EvseManager::claim(EvseClient client, int priority, EvseProperties &target, bool aboveDefault)
 {
   Claim *slot = NULL;
 
@@ -480,7 +507,7 @@ bool EvseManager::claim(EvseClient client, int priority, EvseProperties &target)
   if(slot)
   {
     DBUGF("Found slot");
-    if(slot->claim(client, priority, target))
+    if(slot->claim(client, priority, target, aboveDefault))
     {
       DBUGF("Claim added/updated, waking task");
       _evaluateClaims = true;
@@ -681,6 +708,65 @@ bool EvseManager::isRapiCommandBlocked(String rapi)
     // For commands starting with $G, $F0 o $FB
     return !(rapi.startsWith("$G") || rapi.startsWith("$F0") || rapi.startsWith("$FB"));
   #endif
+}
+
+void EvseManager::setRapiConsoleUnlocked(bool unlocked)
+{
+  bool was = isRapiConsoleUnlocked();
+  if(unlocked) {
+    // Unlocking again restarts the clock. 0 means "off", so never store it.
+    uint32_t until = millis() + RAPI_CONSOLE_UNLOCK_TIMEOUT_MS;
+    _rapiConsoleUnlockUntil = until ? until : 1;
+    logRapiConsoleChange(EventType::Warning, "rapi_console_unlocked");
+  } else {
+    _rapiConsoleUnlockUntil = 0;
+    if(was) {
+      logRapiConsoleChange(EventType::Information, "rapi_console_restored");
+    }
+  }
+  // loop() schedules its next wake for the expiry; have it work that out again.
+  MicroTask.wakeTask(this);
+}
+
+bool EvseManager::isRapiConsoleUnlocked()
+{
+  expireRapiConsoleUnlock();
+  return 0 != _rapiConsoleUnlockUntil;
+}
+
+uint32_t EvseManager::getRapiConsoleUnlockRemaining()
+{
+  expireRapiConsoleUnlock();
+  return deadline_timer_remaining_s(_rapiConsoleUnlockUntil, millis());
+}
+
+void EvseManager::expireRapiConsoleUnlock()
+{
+  if(deadline_timer_expired(_rapiConsoleUnlockUntil, millis())) {
+    _rapiConsoleUnlockUntil = 0;
+    logRapiConsoleChange(EventType::Information, "rapi_console_expired");
+  }
+}
+
+// One event-log row per change, shaped like the state-change rows in loop();
+// the id rides in the row's "notification" field. log() still drops the row
+// before the clock has synced, as it does for every other row.
+void EvseManager::logRapiConsoleChange(EventType type, const char *id)
+{
+  DBUGF("RAPI console override: %s", id);
+  _eventLog.log(type,
+                getState(),
+                _monitor.getEvseState(),
+                _monitor.getFlags(),
+                _monitor.getPilotState(),
+                _monitor.getPilot(),
+                _monitor.getSessionEnergy(),
+                _monitor.getSessionElapsed(),
+                _monitor.getTemperature(EVSE_MONITOR_TEMP_MONITOR),
+                _monitor.getTemperature(EVSE_MONITOR_TEMP_MAX),
+                divert.isActive(),
+                shaper.getState(),
+                "", id);
 }
 
 bool EvseManager::serializeClaims(JsonDocument &doc)
