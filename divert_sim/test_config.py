@@ -32,6 +32,7 @@ def test_config_defaults_present():
     assert cfg["www_https_enabled"] is False
     assert cfg["sntp_hostname"] == "time.cloudflare.com"
     assert cfg["sntp_dhcp"] is True
+    assert cfg["divert_data_maxinterval"] == 3600
     assert cfg["lcd_12h_clock"] is True
 
 

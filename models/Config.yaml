@@ -17,6 +17,7 @@ x-examples:
     service: 0
     scale: 220
     offset: 0
+    default_current: 32
     max_current_soft: 32
     min_current_hard: 6
     max_current_hard: 32
@@ -64,6 +65,7 @@ x-examples:
     divert_attack_smoothing_time: 20
     divert_decay_smoothing_time: 200
     divert_min_charge_time: 600
+    divert_data_maxinterval: 3600
     current_shaper_max_pwr: 9000
     current_shaper_min_pause_time: 300
     current_shaper_data_maxinterval: 120
@@ -156,8 +158,18 @@ properties:
     type: integer
   offset:
     type: integer
+  default_current:
+    type: integer
+    description: >-
+      Current the station starts at after a reboot, in amps. Saved to the
+      controller's EEPROM with `$SC amps`. It is a default, not a limit:
+      overrides and schedules may go above it, up to `max_current_hard`.
   max_current_soft:
     type: integer
+    deprecated: true
+    description: >-
+      Deprecated alias of `default_current`, still reported and accepted.
+      If a request carries both, `default_current` is used.
   min_current_hard:
     type: integer
     readOnly: true
@@ -296,6 +308,8 @@ properties:
   divert_decay_smoothing_time:
     type: number
   divert_min_charge_time:
+    type: number
+  divert_data_maxinterval:
     type: number
   current_shaper_max_pwr:
     type: number

@@ -55,6 +55,7 @@ extern String tft_theme;
 extern uint32_t tft_brightness;
 extern uint32_t tft_standby_brightness;
 extern bool tft_standby_leds_off;
+extern bool wifi_setup_prompt;
 
 // LCD backlight timeout (in seconds, 0 = never timeout). Shared key with the
 // char-LCD / TFT_eSPI energy-saving timeout (upstream PR #1039).
@@ -107,6 +108,7 @@ extern double divert_PV_ratio;
 extern uint32_t divert_attack_smoothing_time;
 extern uint32_t divert_decay_smoothing_time;
 extern uint32_t divert_min_charge_time;
+extern uint32_t divert_data_maxinterval; // seconds without a solar/grid sample before Eco pauses; 0 disables
 
 // Shelly LNM settings (local grid power / voltage source)
 extern bool shelly_lnm_enabled;

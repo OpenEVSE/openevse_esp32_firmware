@@ -104,6 +104,7 @@ String tft_theme;
 uint32_t tft_brightness;
 uint32_t tft_standby_brightness;
 bool tft_standby_leds_off;
+bool wifi_setup_prompt = true;  // non-TFT builds have no option; keep the hotspot blink
 
 // LCD backlight timeout (in seconds, 0 = never timeout). Shared key with the
 // char-LCD / TFT_eSPI energy-saving timeout (upstream PR #1039).
@@ -162,6 +163,7 @@ double divert_PV_ratio;
 uint32_t divert_attack_smoothing_time;
 uint32_t divert_decay_smoothing_time;
 uint32_t divert_min_charge_time;
+uint32_t divert_data_maxinterval; // seconds; 0 disables the stale-feed failsafe
 
 // Shelly LNM settings
 bool shelly_lnm_enabled;
@@ -207,8 +209,6 @@ uint8_t led_brightness;
 
 // RFID storage
 String rfid_storage;
-
-long max_current_soft;
 
 // Scheduler settings
 uint32_t scheduler_start_window;
@@ -384,6 +384,7 @@ ConfigOpt *opts[] =
   new ConfigOptDefinition<uint32_t>(tft_brightness, 100, "tft_brightness", "tb"),
   new ConfigOptDefinition<uint32_t>(tft_standby_brightness, 15, "tft_standby_brightness", "tsb"),
   new ConfigOptDefinition<bool>(tft_standby_leds_off, false, "tft_standby_leds_off", "tslo"),
+  new ConfigOptDefinition<bool>(wifi_setup_prompt, true, "wifi_setup_prompt", "wspr"),
 #endif
 
 // LCD backlight timeout
@@ -434,6 +435,7 @@ ConfigOpt *opts[] =
   new ConfigOptDefinition<uint32_t>(divert_attack_smoothing_time, 20, "divert_attack_smoothing_time", "das"),
   new ConfigOptDefinition<uint32_t>(divert_decay_smoothing_time, 600, "divert_decay_smoothing_time", "dds"),
   new ConfigOptDefinition<uint32_t>(divert_min_charge_time, 600, "divert_min_charge_time", "dt"),
+  new ConfigOptDefinition<uint32_t>(divert_data_maxinterval, 3600, "divert_data_maxinterval", "ddm"),
 
 // Shelly LNM settings
   new ConfigOptDefinition<bool>(shelly_lnm_enabled, false, "shelly_lnm_enabled", "sle"),
@@ -744,6 +746,9 @@ void config_changed(String name)
     if(!divert.isTimerDivertActive()) {
       divert.setMode((config_divert_enabled() && 1 == config_charge_mode()) ? DivertMode::Eco : DivertMode::Normal);
     }
+  } else if(name.startsWith("divert_")) {
+    // Picks up divert_data_maxinterval while Eco is asleep (interval was 0).
+    MicroTask.wakeTask(&divert);
   } else if(name.startsWith("current_shaper_")) {
     shaper.notifyConfigChanged(config_current_shaper_enabled()?1:0,current_shaper_max_pwr);
   } else if(name.startsWith("temp_throttle_")) {
@@ -764,11 +769,16 @@ void config_changed(String name)
     timeManager.setDhcpEnabled(config_sntp_dhcp());
   } else if(name == "sntp_hostname") {
     timeManager.setHost(sntp_hostname.c_str());
-  } else if(name == "lcd_backlight_timeout" || name == "tft_standby_leds_off") {
+  } else if(name == "lcd_backlight_timeout" || name == "tft_standby_leds_off" ||
+            name == "wifi_setup_prompt") {
     // The display task sleeps until its next scheduled update; nudge it so a
     // new timeout (or "never"), or the LEDs-in-standby switch, applies now
-    // rather than at the next state change
+    // rather than at the next state change (likewise the setup-prompt switch,
+    // which also decides the LED pattern)
     MicroTask.wakeTask(&lcd);
+    if(name == "wifi_setup_prompt") {
+      ledManager.refresh();
+    }
   }
 #endif
 }
@@ -1143,13 +1153,21 @@ bool config_deserialize(JsonDocument &doc)
     }
   }
 
-  if(!doc["max_current_soft"].isNull())
+  // Default (boot) current, saved to the controller's EEPROM with `$SC amps`.
+  // It is the current the station starts at, not a limit: the ceiling is
+  // max_current_hard. `max_current_soft` is the deprecated name, still
+  // accepted; `default_current` wins if a request carries both.
+  JsonVariantConst defaultCurrent = doc["default_current"];
+  if(defaultCurrent.isNull()) {
+    defaultCurrent = doc["max_current_soft"];
+  }
+  if(!defaultCurrent.isNull())
   {
-    long current = doc["max_current_soft"];
+    long current = defaultCurrent.as<long>();
     if(current != evse.getMaxConfiguredCurrent()) {
       evse.setMaxConfiguredCurrent(current);
       config_modified = true;
-      DBUGLN("max_current_soft changed");
+      DBUGLN("default_current changed");
     }
   }
 
@@ -1258,6 +1276,18 @@ bool config_serialize(JsonDocument &doc, bool longNames, bool compactOutput, boo
   // module that was flashed with the 4MB partition layout.
   doc["partition_scheme"] = flash_migrate_partition_scheme();
   doc["can_expand_16mb"]  = flash_migrate_can_expand_16mb();
+  // Scheduler understands feature "reboot" (scheduled station reboot). The UI
+  // offers the action only when this is present: firmware without it would
+  // load such a timer as a plain stop event.
+  doc["schedule_reboot"] = true;
+
+  // RAPI console (/r) accepts every command: the installer override (which
+  // lapses after RAPI_CONSOLE_UNLOCK_TIMEOUT_MS or on reboot), or an
+  // ENABLE_FULL_RAPI build. rapi_console_unlocked is the override alone;
+  // rapi_console_unlock_remaining is its seconds left (0 when off).
+  doc["rapi_console_unrestricted"] = evse.isRapiConsoleUnrestricted();
+  doc["rapi_console_unlocked"] = evse.isRapiConsoleUnlocked();
+  doc["rapi_console_unlock_remaining"] = evse.getRapiConsoleUnlockRemaining();
 
   // EVSE information are only evailable when config_version is incremented
   if(config_ver > 0) {
@@ -1345,6 +1375,9 @@ bool config_serialize(JsonDocument &doc, bool longNames, bool compactOutput, boo
     doc["heartbeat_interval"] = evse.getHeartbeatInterval();
     doc["heartbeat_current"] = evse.getHeartbeatCurrent();
     doc["voltage"] = voltage_cfg;
+    doc["default_current"] = evse.getMaxConfiguredCurrent();
+    // Deprecated alias of default_current, kept for existing clients (Home
+    // Assistant, older GUIs, load-sharing peers on older firmware).
     doc["max_current_soft"] = evse.getMaxConfiguredCurrent();
     // OpenEVSE Read only information
     doc["service"] = static_cast<uint8_t>(evse.getServiceLevel());

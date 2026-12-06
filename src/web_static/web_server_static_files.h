@@ -1,14 +1,14 @@
 #include "web_server.apple_touch_icon_png.h"
 #include "web_server.assets_charts_BYLOAqTL_js_gz.h"
 #include "web_server.assets_charts_CnsZ1jie_css_gz.h"
-#include "web_server.assets_en_mwCb8VVs_js_gz.h"
-#include "web_server.assets_es_C4k8pRx3_js_gz.h"
-#include "web_server.assets_fr_C3uUjx9V_js_gz.h"
-#include "web_server.assets_hu_vgCd9APh_js_gz.h"
-#include "web_server.assets_index_C_8_gXZ0_js_gz.h"
-#include "web_server.assets_index_Doz_sanD_css_gz.h"
+#include "web_server.assets_en_BGNP0Bfy_js_gz.h"
+#include "web_server.assets_es_fk50c_Ks_js_gz.h"
+#include "web_server.assets_fr_CwSNdM1I_js_gz.h"
+#include "web_server.assets_hu_DME_zATy_js_gz.h"
+#include "web_server.assets_index_B_QcZ9Nv_js_gz.h"
+#include "web_server.assets_index_BqCseU_F_css_gz.h"
 #include "web_server.assets_rolldown_runtime_WkwZ5CU__js_gz.h"
-#include "web_server.assets_vendor_DaMyrnPV_js_gz.h"
+#include "web_server.assets_vendor_fPZvbOuC_js_gz.h"
 #include "web_server.favicon_ico.h"
 #include "web_server.index_html_gz.h"
 #include "web_server.manifest_webmanifest.h"
@@ -20,14 +20,14 @@ StaticFile web_server_static_files[] = {
   { "/apple-touch-icon.png", CONTENT_APPLE_TOUCH_ICON_PNG, sizeof(CONTENT_APPLE_TOUCH_ICON_PNG) - 1, _CONTENT_TYPE_PNG, CONTENT_APPLE_TOUCH_ICON_PNG_ETAG, NULL },
   { "/assets/charts-BYLOAqTL.js", CONTENT_CHARTS_BYLOAQTL_JS_GZ, sizeof(CONTENT_CHARTS_BYLOAQTL_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_CHARTS_BYLOAQTL_JS_GZ_ETAG, "gzip" },
   { "/assets/charts-CnsZ1jie.css", CONTENT_CHARTS_CNSZ1JIE_CSS_GZ, sizeof(CONTENT_CHARTS_CNSZ1JIE_CSS_GZ) - 1, _CONTENT_TYPE_CSS, CONTENT_CHARTS_CNSZ1JIE_CSS_GZ_ETAG, "gzip" },
-  { "/assets/en-mwCb8VVs.js", CONTENT_EN_MWCB8VVS_JS_GZ, sizeof(CONTENT_EN_MWCB8VVS_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_EN_MWCB8VVS_JS_GZ_ETAG, "gzip" },
-  { "/assets/es-C4k8pRx3.js", CONTENT_ES_C4K8PRX3_JS_GZ, sizeof(CONTENT_ES_C4K8PRX3_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_ES_C4K8PRX3_JS_GZ_ETAG, "gzip" },
-  { "/assets/fr-C3uUjx9V.js", CONTENT_FR_C3UUJX9V_JS_GZ, sizeof(CONTENT_FR_C3UUJX9V_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_FR_C3UUJX9V_JS_GZ_ETAG, "gzip" },
-  { "/assets/hu-vgCd9APh.js", CONTENT_HU_VGCD9APH_JS_GZ, sizeof(CONTENT_HU_VGCD9APH_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_HU_VGCD9APH_JS_GZ_ETAG, "gzip" },
-  { "/assets/index-C_8_gXZ0.js", CONTENT_INDEX_C_8_GXZ0_JS_GZ, sizeof(CONTENT_INDEX_C_8_GXZ0_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_INDEX_C_8_GXZ0_JS_GZ_ETAG, "gzip" },
-  { "/assets/index-Doz-sanD.css", CONTENT_INDEX_DOZ_SAND_CSS_GZ, sizeof(CONTENT_INDEX_DOZ_SAND_CSS_GZ) - 1, _CONTENT_TYPE_CSS, CONTENT_INDEX_DOZ_SAND_CSS_GZ_ETAG, "gzip" },
+  { "/assets/en-BGNP0Bfy.js", CONTENT_EN_BGNP0BFY_JS_GZ, sizeof(CONTENT_EN_BGNP0BFY_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_EN_BGNP0BFY_JS_GZ_ETAG, "gzip" },
+  { "/assets/es-fk50c_Ks.js", CONTENT_ES_FK50C_KS_JS_GZ, sizeof(CONTENT_ES_FK50C_KS_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_ES_FK50C_KS_JS_GZ_ETAG, "gzip" },
+  { "/assets/fr-CwSNdM1I.js", CONTENT_FR_CWSNDM1I_JS_GZ, sizeof(CONTENT_FR_CWSNDM1I_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_FR_CWSNDM1I_JS_GZ_ETAG, "gzip" },
+  { "/assets/hu-DME_zATy.js", CONTENT_HU_DME_ZATY_JS_GZ, sizeof(CONTENT_HU_DME_ZATY_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_HU_DME_ZATY_JS_GZ_ETAG, "gzip" },
+  { "/assets/index-B-QcZ9Nv.js", CONTENT_INDEX_B_QCZ9NV_JS_GZ, sizeof(CONTENT_INDEX_B_QCZ9NV_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_INDEX_B_QCZ9NV_JS_GZ_ETAG, "gzip" },
+  { "/assets/index-BqCseU_F.css", CONTENT_INDEX_BQCSEU_F_CSS_GZ, sizeof(CONTENT_INDEX_BQCSEU_F_CSS_GZ) - 1, _CONTENT_TYPE_CSS, CONTENT_INDEX_BQCSEU_F_CSS_GZ_ETAG, "gzip" },
   { "/assets/rolldown-runtime-WkwZ5CU-.js", CONTENT_ROLLDOWN_RUNTIME_WKWZ5CU__JS_GZ, sizeof(CONTENT_ROLLDOWN_RUNTIME_WKWZ5CU__JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_ROLLDOWN_RUNTIME_WKWZ5CU__JS_GZ_ETAG, "gzip" },
-  { "/assets/vendor-DaMyrnPV.js", CONTENT_VENDOR_DAMYRNPV_JS_GZ, sizeof(CONTENT_VENDOR_DAMYRNPV_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_VENDOR_DAMYRNPV_JS_GZ_ETAG, "gzip" },
+  { "/assets/vendor-fPZvbOuC.js", CONTENT_VENDOR_FPZVBOUC_JS_GZ, sizeof(CONTENT_VENDOR_FPZVBOUC_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_VENDOR_FPZVBOUC_JS_GZ_ETAG, "gzip" },
   { "/favicon.ico", CONTENT_FAVICON_ICO, sizeof(CONTENT_FAVICON_ICO) - 1, _CONTENT_TYPE_ICO, CONTENT_FAVICON_ICO_ETAG, NULL },
   { "/index.html", CONTENT_INDEX_HTML_GZ, sizeof(CONTENT_INDEX_HTML_GZ) - 1, _CONTENT_TYPE_HTML, CONTENT_INDEX_HTML_GZ_ETAG, "gzip" },
   { "/manifest.webmanifest", CONTENT_MANIFEST_WEBMANIFEST, sizeof(CONTENT_MANIFEST_WEBMANIFEST) - 1, _CONTENT_TYPE_MANIFEST, CONTENT_MANIFEST_WEBMANIFEST_ETAG, NULL },
