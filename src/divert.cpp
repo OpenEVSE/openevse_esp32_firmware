@@ -50,6 +50,7 @@ DivertTask::DivertTask(EvseManager &evse) :
   _mode(DivertMode::Normal),
   _state(EvseState::None),
   _last_update(0),
+  _failsafe_since(0),
   _applied(false),
   _update_pending(false),
   _charge_rate(0),
@@ -58,6 +59,9 @@ DivertTask::DivertTask(EvseManager &evse) :
   _smoothed_available_current(0),
   _min_charge_end(0),
   _timer_divert_active(false),
+  _stale(false),
+  _stale_was_active(false),
+  _stale_charge_rate(0),
   _solar(0),
   _grid_ie(0),
   _last_data(0),
@@ -104,19 +108,107 @@ unsigned long DivertTask::loop(MicroTasks::WakeReason reason)
   }
 
   // A sample arrived during the quiet period. Apply it once the interval has
-  // elapsed, even if no newer reading shows up.
-  uint32_t now = millis();
-  if(_update_pending && isUpdateDue(now)) {
+  // elapsed, even if no newer reading shows up. This runs before the stale
+  // check so a held sample clears a pause instead of being reported stale.
+  if(_update_pending && isUpdateDue(millis())) {
     update_state();
   }
 
+  unsigned long next = MicroTask.Infinate;
+
+  // While Eco is on and the failsafe is enabled, wake often enough to notice
+  // a dead feed. 10 s is the same order as a normal solar sample.
+  // 0 disables it, including a pause that is already in effect.
+  if(_mode == DivertMode::Eco && divert_data_maxinterval == 0)
+  {
+    if(_stale)
+    {
+      DBUGLN("Divert failsafe disabled, clearing stale pause");
+      _stale = false;
+      if(_stale_was_active)
+      {
+        _charge_rate = _stale_charge_rate;
+        _state = EvseState::Active;
+        EvseProperties props(EvseState::Active);
+        props.setChargeCurrent(_charge_rate);
+        _evse->claim(EvseClient_OpenEVSE_Divert,
+          _timer_divert_active ? EvseManager_Priority_TimerFeature : EvseManager_Priority_Divert,
+          props);
+      }
+      _stale_was_active = false;
+
+      JsonDocument event;
+      event["divert_stale"] = false;
+      event["divert_active"] = isActive();
+      event["charge_rate"] = _charge_rate;
+      event_send(event);
+    }
+  }
+  else if(_mode == DivertMode::Eco && divert_data_maxinterval > 0)
+  {
+    // Unsigned subtraction wraps across the 49-day millis() rollover. A signed
+    // cast of that elapsed time becomes negative after about 24.9 days.
+    // This difference is only sampled every poll. A limit inside that window
+    // of the wrap is skipped, and a silent feed then stays unpaused for
+    // another full cycle. Two polls of headroom still catch a late wake.
+    const uint32_t poll_ms = 10000u;
+    const uint32_t max_ms = 4294967295u - (poll_ms * 2u);
+    uint32_t limit_ms = divert_data_maxinterval;
+    if(limit_ms > max_ms / 1000u)
+    {
+      limit_ms = max_ms;
+    }
+    else
+    {
+      limit_ms *= 1000u;
+    }
+    uint32_t now = millis();
+    if(!_stale && (now - _failsafe_since) >= limit_ms)
+    {
+      // The last charge decision would otherwise run forever and import from
+      // the grid. Pause immediately — do not wait out divert_min_charge_time.
+      // Drop the smoothed surplus too, or the next sample decays from the old
+      // value for divert_decay_smoothing_time and charging starts again.
+      DBUGLN("Divert feed stale, pausing charge");
+      _stale = true;
+      _stale_was_active = _evse->getState(EvseClient_OpenEVSE_Divert) == EvseState::Active;
+      _stale_charge_rate = _charge_rate;
+      _available_current = 0;
+      _smoothed_available_current = 0;
+      _charge_rate = 0;
+      _state = EvseState::Disabled;
+
+      if(_stale_was_active)
+      {
+        // Same priority as a normal low-surplus stop. Disabled at Divert (50)
+        // would outrank a priority-10 claim that the normal stop allows.
+        EvseProperties props(EvseState::Disabled);
+        _evse->claim(EvseClient_OpenEVSE_Divert,
+          _timer_divert_active ? EvseManager_Priority_TimerFeature : EvseManager_Priority_Default,
+          props);
+      }
+
+      JsonDocument event;
+      event["divert_stale"] = true;
+      event["divert_active"] = false;
+      event["charge_rate"] = 0;
+      event["available_current"] = 0;
+      event["smoothed_available_current"] = 0;
+      event_send(event);
+    }
+    next = poll_ms;
+  }
+
+  // Wake in time for a held sample if that comes before the stale poll.
   if(_update_pending) {
     uint32_t elapsed = millis() - _last_update;
     uint32_t wait = elapsed >= DIVERT_UPDATE_INTERVAL ? 1 : DIVERT_UPDATE_INTERVAL - elapsed;
-    return wait;
+    if(wait < next) {
+      next = wait;
+    }
   }
 
-  return MicroTask.Infinate;
+  return next;
 }
 
 bool DivertTask::isUpdateDue(uint32_t now) const
@@ -158,11 +250,19 @@ void DivertTask::setMode(DivertMode mode)
     switch(_mode)
     {
       case DivertMode::Normal:
+        _stale = false;
+        _stale_was_active = false;
         _evse->release(EvseClient_OpenEVSE_Divert);
         break;
 
       case DivertMode::Eco:
       {
+        _stale = false;
+        _stale_was_active = false;
+        // Arm the failsafe here so a feed that is already quiet does not look
+        // stale for the whole uptime the moment Eco is selected. Leave
+        // _last_update alone: divert_update is the age of the last sample.
+        _failsafe_since = millis();
         _min_charge_end = 0;
 
         event["charge_rate"] = _charge_rate = 0;
@@ -182,7 +282,11 @@ void DivertTask::setMode(DivertMode mode)
         return;
     }
 
+    event["divert_stale"] = false;
     event_send(event);
+    if(_mode == DivertMode::Eco) {
+      MicroTask.wakeTask(this);
+    }
   }
 }
 
@@ -228,8 +332,15 @@ void DivertTask::update_state()
   _update_pending = false;
   _applied = true;
   _last_update = now;
+  // An applied sample restarts the stale-feed clock. A held sample is applied
+  // within DIVERT_UPDATE_INTERVAL, far below any useful failsafe limit.
+  _failsafe_since = now;
 
   Profile_Start(DivertTask::update_state);
+
+  // A sample means the feed is alive again. Normal divert math below
+  // replaces the stale pause, including the charge claim.
+  _stale = false;
 
   JsonDocument event;
   event["divert_update"] = 0;
@@ -350,6 +461,7 @@ void DivertTask::update_state()
       }
     }
 
+    event["divert_stale"] = false;
     event["divert_active"] = isActive();
     event["charge_rate"] = _charge_rate;
     event["trigger_current"] = trigger_current;
