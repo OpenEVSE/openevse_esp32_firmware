@@ -173,6 +173,26 @@ paths:
       description: |
         As the state changes on the EVSE a websocket frame will be sent over the socket.
         The frame will contain a JSON document conntaining only the updated state.
+
+        A client that wants only some fields passes them in `fields`. It is then sent
+        only those fields, in the status sent on connect and in each update, and an
+        update with none of them is not sent. A filtered client that has been sent
+        nothing for 2 s is sent `{}`, so it can tell the station is still there.
+        Firmware without the filter ignores `fields` and sends everything.
+
+        Load sharing uses this: the controller polls each member with
+        `fields=amp,voltage,pilot,vehicle,state,config_version,config_hash`, and sends
+        the member its allocation on the same socket as
+        `{"loadsharing": {"target_current": <amps>}}`.
+      parameters:
+        - name: fields
+          in: query
+          required: false
+          description: |
+            Comma-separated top-level status fields to send, for example
+            `amp,state`. Names hold only letters, digits and `_`; others are ignored.
+          schema:
+            type: string
       responses:
         '200':
           description: OK
@@ -3350,6 +3370,14 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/Day'
+        enabled:
+          type: boolean
+          default: true
+          description: >-
+            A disabled event is kept and saved but left out of the weekly
+            plan, so the event before it stays in force. Omitted on write
+            means enabled. Always present on read (firmware that predates
+            the flag never reports it).
       required:
         - state
         - time
@@ -3524,6 +3552,12 @@ components:
         joined:
           type: boolean
           description: True if this peer is joined to the load sharing group (manually configured).
+        polled:
+          type: boolean
+          description: |
+            True if this device holds a poll connection to the peer, whatever its state.
+            Only the group controller polls, so this is false for every peer on a member.
+            Absent for the local device.
         last_seen:
           type: integer
           description: Seconds since boot when the peer was last seen (millis/1000).

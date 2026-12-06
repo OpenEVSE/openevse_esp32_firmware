@@ -73,7 +73,7 @@ When('I set an energy limit of {int} kWh', async ({ page }, kwh: number) => {
 
 // ---- Setup wizard ------------------------------------------------------------
 
-const WIZARD_STEPS = ['Welcome', 'Charger basics', 'Time', 'Password', 'Firmware', 'WiFi'];
+const WIZARD_STEPS = ['Welcome', 'Station basics', 'Time', 'Password', 'Firmware', 'WiFi'];
 
 Then('the setup wizard shows step {int} of {int} {string}', async ({ page }, n: number, of: number, title: string) => {
   await expect(page.getByRole('banner')).toContainText(`Step ${n} of ${of}`);
