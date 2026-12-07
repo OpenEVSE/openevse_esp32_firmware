@@ -516,6 +516,9 @@ properties:
       - c
       - f
     description: Temperature unit used by the user interfaces
+  lcd_12h_clock:
+    type: boolean
+    description: Use a 12 hour clock with AM/PM on the 2-line character LCD (Time, Start and Stop lines). Defaults to `true`; `false` shows 24 hour time
   lcd_backlight_timeout:
     type: integer
     description: Display idle timeout in seconds. `0` means never
