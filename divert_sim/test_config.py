@@ -33,6 +33,7 @@ def test_config_defaults_present():
     assert cfg["sntp_hostname"] == "time.cloudflare.com"
     assert cfg["sntp_dhcp"] is True
     assert cfg["divert_data_maxinterval"] == 3600
+    assert cfg["lcd_12h_clock"] is True
 
 
 def test_config_round_trip_commit_and_load():
