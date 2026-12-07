@@ -29,6 +29,34 @@ static int esp_rng_for_mbedtls(void *ctx, unsigned char *buf, size_t len)
   esp_fill_random(buf, len);
   return 0;
 }
+#if MBEDTLS_VERSION_NUMBER >= 0x04000000
+#include <psa/crypto.h>
+
+// mbedTLS 4.x (ESP-IDF 6.x) has no public ECP API, so mbedtls_ecp_gen_key()
+// and mbedtls_pk_ec() are gone. Generate the P-256 key in PSA and copy it into
+// the PK context. The copy is independent of the PSA key and drops its policy,
+// so the PSA key only needs to be exportable and is destroyed straight away.
+static bool generateEcKeyPair(mbedtls_pk_context &key)
+{
+  // ESP-IDF runs psa_crypto_init() at boot; repeating it is a no-op.
+  if(PSA_SUCCESS != psa_crypto_init()) {
+    return false;
+  }
+
+  psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+  psa_set_key_bits(&attr, 256);
+  psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_EXPORT);
+
+  mbedtls_svc_key_id_t keyId = MBEDTLS_SVC_KEY_ID_INIT;
+  bool ok = PSA_SUCCESS == psa_generate_key(&attr, &keyId) &&
+            0 == mbedtls_pk_copy_from_psa(keyId, &key);
+
+  psa_destroy_key(keyId);
+  psa_reset_key_attributes(&attr);
+  return ok;
+}
+#endif
 #else
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
@@ -101,9 +129,13 @@ bool generateSelfSignedCertificate(const String &commonName, const String &ipAdd
   mbedtls_pk_context key;
   mbedtls_pk_init(&key);
 
+#if MBEDTLS_VERSION_NUMBER >= 0x04000000
+  bool ok = rngOk && generateEcKeyPair(key);
+#else
   bool ok = rngOk &&
     0 == mbedtls_pk_setup(&key, mbedtls_pk_info_from_type(MBEDTLS_PK_ECKEY)) &&
     0 == mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1, mbedtls_pk_ec(key), RNG_FN, RNG_CTX);
+#endif
 
   if(ok) {
     mbedtls_x509write_cert crt;
@@ -143,7 +175,12 @@ bool generateSelfSignedCertificate(const String &commonName, const String &ipAdd
 
     if(ok) {
       uint8_t certBuf[2048];
+#if MBEDTLS_VERSION_NUMBER >= 0x04000000
+      // 4.x signs with PSA's RNG; the f_rng/p_rng parameters were removed.
+      ok = (mbedtls_x509write_crt_pem(&crt, certBuf, sizeof(certBuf)) >= 0);
+#else
       ok = (mbedtls_x509write_crt_pem(&crt, certBuf, sizeof(certBuf), RNG_FN, RNG_CTX) >= 0);
+#endif
       if(ok) certPem = String((const char *)certBuf);
     }
 

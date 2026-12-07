@@ -2418,6 +2418,11 @@ CONFIG_MBEDTLS_PEM_PARSE_C=y
 CONFIG_MBEDTLS_PEM_WRITE_C=y
 CONFIG_MBEDTLS_X509_CRL_PARSE_C=y
 CONFIG_MBEDTLS_X509_CSR_PARSE_C=y
+# ESP-IDF 6.1 gates X.509 certificate writing behind X509_CREATE_C, default n.
+# self_signed_cert.cpp needs it for the HTTPS server certificate. (Unknown on
+# IDF 5.5, where certificate writing was always on, so it is ignored there.)
+CONFIG_MBEDTLS_X509_CREATE_C=y
+CONFIG_MBEDTLS_X509_CRT_WRITE_C=y
 # end of Certificates
 
 CONFIG_MBEDTLS_ECP_C=y
