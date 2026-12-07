@@ -163,6 +163,7 @@ double divert_PV_ratio;
 uint32_t divert_attack_smoothing_time;
 uint32_t divert_decay_smoothing_time;
 uint32_t divert_min_charge_time;
+uint32_t divert_data_maxinterval; // seconds; 0 disables the stale-feed failsafe
 
 // Shelly LNM settings
 bool shelly_lnm_enabled;
@@ -208,8 +209,6 @@ uint8_t led_brightness;
 
 // RFID storage
 String rfid_storage;
-
-long max_current_soft;
 
 // Scheduler settings
 uint32_t scheduler_start_window;
@@ -436,6 +435,7 @@ ConfigOpt *opts[] =
   new ConfigOptDefinition<uint32_t>(divert_attack_smoothing_time, 20, "divert_attack_smoothing_time", "das"),
   new ConfigOptDefinition<uint32_t>(divert_decay_smoothing_time, 600, "divert_decay_smoothing_time", "dds"),
   new ConfigOptDefinition<uint32_t>(divert_min_charge_time, 600, "divert_min_charge_time", "dt"),
+  new ConfigOptDefinition<uint32_t>(divert_data_maxinterval, 3600, "divert_data_maxinterval", "ddm"),
 
 // Shelly LNM settings
   new ConfigOptDefinition<bool>(shelly_lnm_enabled, false, "shelly_lnm_enabled", "sle"),
@@ -539,7 +539,9 @@ ConfigOpt *opts[] =
   new ConfigOptVirtualChargeMode(flagsOpt, flagsChanged, "charge_mode", "chmd"),
 
 // flags2 virtual options
-  new ConfigOptVirtualMaskedBool(flags2Opt, flags2Changed, CONFIG2_LABS_ENABLED, CONFIG2_LABS_ENABLED, "labs_enabled", "labs")
+  new ConfigOptVirtualMaskedBool(flags2Opt, flags2Changed, CONFIG2_LABS_ENABLED, CONFIG2_LABS_ENABLED, "labs_enabled", "labs"),
+  // expected 0: the bit is clear on every existing install, and that is 12-hour.
+  new ConfigOptVirtualMaskedBool(flags2Opt, flags2Changed, CONFIG2_LCD_24H_CLOCK, 0, "lcd_12h_clock", "l12")
 };
 
 ConfigJson user_config(opts, sizeof(opts) / sizeof(opts[0]), EEPROM_SIZE, CONFIG_OFFSET, CONFIG_SIZE);
@@ -744,6 +746,9 @@ void config_changed(String name)
     if(!divert.isTimerDivertActive()) {
       divert.setMode((config_divert_enabled() && 1 == config_charge_mode()) ? DivertMode::Eco : DivertMode::Normal);
     }
+  } else if(name.startsWith("divert_")) {
+    // Picks up divert_data_maxinterval while Eco is asleep (interval was 0).
+    MicroTask.wakeTask(&divert);
   } else if(name.startsWith("current_shaper_")) {
     shaper.notifyConfigChanged(config_current_shaper_enabled()?1:0,current_shaper_max_pwr);
   } else if(name.startsWith("temp_throttle_")) {
@@ -1148,13 +1153,21 @@ bool config_deserialize(JsonDocument &doc)
     }
   }
 
-  if(!doc["max_current_soft"].isNull())
+  // Default (boot) current, saved to the controller's EEPROM with `$SC amps`.
+  // It is the current the station starts at, not a limit: the ceiling is
+  // max_current_hard. `max_current_soft` is the deprecated name, still
+  // accepted; `default_current` wins if a request carries both.
+  JsonVariantConst defaultCurrent = doc["default_current"];
+  if(defaultCurrent.isNull()) {
+    defaultCurrent = doc["max_current_soft"];
+  }
+  if(!defaultCurrent.isNull())
   {
-    long current = doc["max_current_soft"];
+    long current = defaultCurrent.as<long>();
     if(current != evse.getMaxConfiguredCurrent()) {
       evse.setMaxConfiguredCurrent(current);
       config_modified = true;
-      DBUGLN("max_current_soft changed");
+      DBUGLN("default_current changed");
     }
   }
 
@@ -1362,6 +1375,9 @@ bool config_serialize(JsonDocument &doc, bool longNames, bool compactOutput, boo
     doc["heartbeat_interval"] = evse.getHeartbeatInterval();
     doc["heartbeat_current"] = evse.getHeartbeatCurrent();
     doc["voltage"] = voltage_cfg;
+    doc["default_current"] = evse.getMaxConfiguredCurrent();
+    // Deprecated alias of default_current, kept for existing clients (Home
+    // Assistant, older GUIs, load-sharing peers on older firmware).
     doc["max_current_soft"] = evse.getMaxConfiguredCurrent();
     // OpenEVSE Read only information
     doc["service"] = static_cast<uint8_t>(evse.getServiceLevel());

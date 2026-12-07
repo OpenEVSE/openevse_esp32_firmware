@@ -182,6 +182,20 @@ void LoadSharingGroupState::onDiscoveryComplete(
   }
 }
 
+bool LoadSharingGroupState::isSettled() const {
+  bool anyMember = false;
+  for (const auto& peer : _peers) {
+    if (!peer.isJoined() || isLocalHost(peer.getHost())) {
+      continue;
+    }
+    if (!peer.isOnline() || peer.getId().isEmpty()) {
+      return false;
+    }
+    anyMember = true;
+  }
+  return anyMember;
+}
+
 bool LoadSharingGroupState::addGroupPeer(const String& hostname) {
   if (isLocalHost(hostname)) {
     DBUGF("LoadSharingGroupState: Cannot add local device as peer: %s", hostname.c_str());

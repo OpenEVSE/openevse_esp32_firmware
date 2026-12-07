@@ -7,6 +7,9 @@
 #include "certificates.h"
 
 #include <string>
+#include <vector>
+#include <algorithm>
+#include <atomic>
 
 typedef const __FlashStringHelper *fstr_t;
 
@@ -58,6 +61,7 @@ typedef const __FlashStringHelper *fstr_t;
 #include "limit.h"
 #include "loadsharing_types.h"
 #include "loadsharing_peer_poller.h"
+#include "ws_field_filter.h"
 #include "boost.h"
 #include "notifications.h"
 #include "web_auth.h"
@@ -715,6 +719,7 @@ void buildStatus(JsonDocument &doc) {
   doc["charge_rate"] = divert.getChargeRate();
   doc["divert_update"] = (millis() - divert.getLastUpdate()) / 1000;
   doc["divert_active"] = divert.isActive();
+  doc["divert_stale"] = divert.isStale();
   doc["shaper"] = shaper.getState()?1:0;
   doc["shaper_live_pwr"] = shaper.getLivePwr();
   // doc["shaper_cur"] = shaper.getChgCur();
@@ -1067,27 +1072,26 @@ void handleStatusPost(MongooseHttpServerRequest *request, MongooseHttpServerResp
       shaper.setLivePwr(shaper_live_pwr);
       DBUGF("shaper: live power:%dW", shaper.getLivePwr());
     }
+    // Store whichever readings arrived. Only the selected feed may call
+    // update_state(): the other one would clear divert_stale and refresh
+    // the failsafe clock after a divert_type change.
     if(!doc["solar"].isNull()) {
       int solar = doc["solar"];
       divert.setSolar(solar);
       DBUGF("solar:%dW", solar);
-      divert.update_state();
-      // recalculate shaper
-      if (shaper.getState()) {
-        shaper.shapeCurrent();
-      }
-      send_event = false; // Divert sends the event so no need to send here
     }
-    else if(!doc["grid_ie"].isNull()) {
+    if(!doc["grid_ie"].isNull()) {
       int grid_ie = doc["grid_ie"];
       divert.setGridIe(grid_ie);
       DBUGF("grid:%dW", grid_ie);
+    }
+    if((DIVERT_TYPE_SOLAR == divert_type && !doc["solar"].isNull()) ||
+       (DIVERT_TYPE_GRID == divert_type && !doc["grid_ie"].isNull())) {
       divert.update_state();
-      // recalculate shaper
-      if (shaper.getState()) {
-        shaper.shapeCurrent();
-      }
       send_event = false; // Divert sends the event so no need to send here
+    }
+    if((!doc["solar"].isNull() || !doc["grid_ie"].isNull()) && shaper.getState()) {
+      shaper.shapeCurrent();
     }
     if(!doc["battery_level"].isNull() && vehiclePushAccepted()) {
       double vehicle_soc = doc["battery_level"];
@@ -2282,6 +2286,89 @@ static bool wsAuthorise(MongooseHttpWebSocketConnection *connection)
   return false;
 }
 
+// --- /ws field filter (ws_field_filter.h) ---------------------------------
+// A client that connected to /ws?fields=... is recorded here by its Mongoose
+// connection id. Ids are never reused, so an entry left by a closed client
+// can't be mistaken for a new one; such entries are dropped on the next walk.
+struct WsFieldFilter {
+  unsigned long id;
+  std::string fields;
+  uint32_t lastSent;
+};
+static std::vector<WsFieldFilter> ws_field_filters;
+
+// Copy the fields of `src` that `fields` selects into `dst`; false if none.
+static bool ws_field_filter_apply(const std::string &fields, JsonDocument &src, JsonDocument &dst)
+{
+  bool any = false;
+  for(JsonPair kv : src.as<JsonObject>()) {
+    if(ws_field_filter_wants(fields, kv.key().c_str())) {
+      dst[kv.key()] = kv.value();
+      any = true;
+    }
+  }
+  return any;
+}
+
+// Call `fn` for every open /ws client with its filter (nullptr if it has
+// none), then drop the filters of clients that have gone.
+template <typename Fn>
+static void ws_for_each_client(Fn fn)
+{
+  if(!http_server_started && !https_server_started) {
+    return;
+  }
+  std::vector<unsigned long> live;
+  for(mg_connection *c = Mongoose.getMgr()->conns; c != nullptr; c = c->next) {
+    if(!c->is_websocket || c->is_closing ||
+       MongooseHttpWebSocketConnection::Type != c->data[MONGOOSE_SOCKET_TYPE]) {
+      continue;
+    }
+    MongooseHttpWebSocketConnection *to = (MongooseHttpWebSocketConnection *)c->fn_data;
+    if(!to->uri().equals("/ws")) {
+      continue;
+    }
+    WsFieldFilter *filter = nullptr;
+    for(auto &f : ws_field_filters) {
+      if(f.id == c->id) {
+        filter = &f;
+        live.push_back(c->id);
+        break;
+      }
+    }
+    fn(to, filter);
+  }
+  if(live.size() != ws_field_filters.size()) {
+    ws_field_filters.erase(std::remove_if(ws_field_filters.begin(), ws_field_filters.end(),
+      [&live](const WsFieldFilter &f) {
+        return std::find(live.begin(), live.end(), f.id) == live.end();
+      }), ws_field_filters.end());
+  }
+}
+
+// Filtered clients that have been sent nothing for WS_FIELD_FILTER_HEARTBEAT_MS
+// get an empty frame, so a load-sharing poller sees the peer is still there.
+static void ws_field_filter_heartbeat()
+{
+  if(ws_field_filters.empty()) {
+    return;
+  }
+  uint32_t now = millis();
+  bool due = false;
+  for(const auto &f : ws_field_filters) {
+    due = due || ws_field_filter_heartbeat_due(now, f.lastSent);
+  }
+  if(!due) {
+    return;
+  }
+  ws_for_each_client([now](MongooseHttpWebSocketConnection *to, WsFieldFilter *filter) {
+    if(filter && ws_field_filter_heartbeat_due(now, filter->lastSent)) {
+      to->send("{}");
+      filter->lastSent = now;
+    }
+  });
+}
+
 void onWsConnect(MongooseHttpWebSocketConnection *connection)
 {
   if(false == wsAuthorise(connection)) {
@@ -2300,8 +2387,20 @@ void onWsConnect(MongooseHttpWebSocketConnection *connection)
   // multiplies into a burst of full-status sends against connections that
   // never asked for one, straight into send buffers with no backpressure.
   String json;
-  json.reserve(measureJson(doc) + 1);
-  serializeJson(doc, json);
+  String spec = connection->getParam("fields");
+  std::string fields;
+  if(ws_field_filter_parse(spec.c_str(), spec.length(), fields)) {
+    // An object from the start, so a filter matching nothing sends {} (the
+    // filtered heartbeat's shape) rather than an empty document's null.
+    JsonDocument part;
+    part.to<JsonObject>();
+    ws_field_filter_apply(fields, doc, part);
+    serializeJson(part, json);
+    ws_field_filters.push_back({ connection->getConnection()->id, std::move(fields), (uint32_t)millis() });
+  } else {
+    json.reserve(measureJson(doc) + 1);
+    serializeJson(doc, json);
+  }
   connection->send(json);
 }
 
@@ -2402,9 +2501,12 @@ static void registerWebServerRoutes(MongooseHttpServer &server, bool isHttps)
   server.on("/cabletemp", handleCableTemp);
 #endif // ENABLE_CABLE_TEMP
 
-  server.on("/schedule/plan", handleSchedulePlan);
+  // ArduinoMongoose matches the most recently registered route first, so a
+  // specific sub-path must be registered AFTER the wildcard that covers it,
+  // or the wildcard swallows it ("/schedule/plan" was answered as event "plan").
   server.on("/schedule", handleSchedule);
   server.on("/schedule/#", handleSchedule); // sub-path is the event id (exact match otherwise)
+  server.on("/schedule/plan", handleSchedulePlan);
 
   server.on("/claims/#", handleEvseClaims);
   server.on("/claims/target", handleEvseClaimsTarget);
@@ -2412,9 +2514,9 @@ static void registerWebServerRoutes(MongooseHttpServer &server, bool isHttps)
 
   server.on("/override", handleOverride);
 
-  server.on("/logs/export", handleLogsExport);
   server.on("/logs", handleEventLogs);
   server.on("/logs/#", handleEventLogs); // sub-path is the page (exact match otherwise)
+  server.on("/logs/export", handleLogsExport); // after "/logs/#" -- see "/schedule/plan"
   server.on("/certificates/#", handleCertificates);
   server.on("/certificates", handleCertificates);
   server.on("/limit", handleLimit);
@@ -2671,7 +2773,21 @@ static void registerWebServerRoutes(MongooseHttpServer &server, bool isHttps)
 
   SerialDebug.onWrite([](const uint8_t *buffer, size_t size)
   {
+    // Not re-entrant: if the WebSocket send cannot grow its buffer, Mongoose
+    // logs the failure to this same debug port, which lands back here and
+    // tries to send again -- recursing until loopTask's stack overflows (seen
+    // during a low-heap online update with the console open). Output written
+    // while a send is in progress still goes to the serial port; it is just
+    // not forwarded to the console.
+    // Atomic exchange: debug output can also be written from other tasks (SD
+    // card, TSDB logger), so test-and-set must be one step for only one
+    // caller to own the send.
+    static std::atomic<bool> sending{false};
+    if(sending.exchange(true)) {
+      return;
+    }
     web_server_send_all("/debug/console", buffer, size);
+    sending.store(false);
   });
 
   server.on("/evse", [](MongooseHttpServerRequest *request) {
@@ -2821,6 +2937,8 @@ void
 web_server_loop() {
   Profile_Start(web_server_loop);
 
+  ws_field_filter_heartbeat();
+
   // Do we need to restart the WiFi?
   if(wifiRestartTime > 0 && millis() > wifiRestartTime) {
     wifiRestartTime = 0;
@@ -2848,10 +2966,21 @@ void web_server_event(JsonDocument &event)
   // Drop any client that has stopped draining before adding to its backlog.
   diagnostics_ws_reap();
 
-  // One call covers both listeners (shared manager), see web_server_send_all()
-  if(http_server_started) {
-    http_server.sendAll("/ws", json);
-  } else if(https_server_started) {
-    https_server.sendAll("/ws", json);
-  }
+  // One walk covers both listeners (shared manager), see web_server_send_all().
+  // A client that asked for some fields (ws_field_filter.h) gets only those,
+  // and nothing if the event has none of them.
+  uint32_t now = millis();
+  ws_for_each_client([&](MongooseHttpWebSocketConnection *to, WsFieldFilter *filter) {
+    if(nullptr == filter) {
+      to->send(json);
+      return;
+    }
+    JsonDocument part;
+    if(ws_field_filter_apply(filter->fields, event, part)) {
+      String partJson;
+      serializeJson(part, partJson);
+      to->send(partJson);
+      filter->lastSent = now;
+    }
+  });
 }

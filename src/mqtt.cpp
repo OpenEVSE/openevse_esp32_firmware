@@ -16,6 +16,7 @@
 #include "scheduler.h"
 #include "current_shaper.h"
 #include "home_battery.h"
+#include "http_update.h"
 
 Mqtt mqtt(evse); // global instance
 
@@ -91,6 +92,20 @@ unsigned long Mqtt::loop(MicroTasks::WakeReason reason) {
     }
      _reconnectNow = true; // Force immediate reconnect attempt
      _connecting = false; // Reset connecting flag
+  }
+
+  // An online firmware update needs the heap this connection holds (see
+  // http_update.cpp). Drop it and stay down until the update fails; a
+  // successful update reboots, and a failed one reconnects on the next pass.
+  if (http_update_in_progress()) {
+    if (_mqttclient.connected() || _connecting) {
+      DEBUG_PORT.println(F("MQTT: disconnecting for firmware update"));
+      _mqttclient.disconnect();
+      _connecting = false;
+    }
+    _reconnectNow = true;
+    Profile_End(Mqtt_loop, 5);
+    return MQTT_LOOP_INTERVAL;
   }
 
   // If a connection attempt has been in progress too long with no callback, reset and retry.
@@ -426,11 +441,19 @@ void Mqtt::handleMqttMessage(MongooseString topic, MongooseString payload) {
   }
 
   // Logic from old mqttmsg_callback
-  if (topic_string == mqtt_solar){
+  // The same non-empty topic on both feeds hits this branch first. In grid
+  // mode that message is the selected feed, so the grid branch has to see it.
+  if (topic_string == mqtt_solar &&
+      !(mqtt_solar.length() > 0 && mqtt_solar == mqtt_grid_ie &&
+        divert_type == DIVERT_TYPE_GRID)) {
     int solar = payload_str.toInt();
     divert.setSolar(solar);
     DBUGF("solar:%dW", solar);
-    divert.update_state();
+    // The other feed stays subscribed across a divert_type change. Its samples
+    // must not clear a stale pause or refresh the failsafe clock.
+    if (divert_type == DIVERT_TYPE_SOLAR) {
+      divert.update_state();
+    }
     if (shaper.getState()) {
       shaper.shapeCurrent();
     }
@@ -439,7 +462,9 @@ void Mqtt::handleMqttMessage(MongooseString topic, MongooseString payload) {
     int grid_ie = payload_str.toInt();
     divert.setGridIe(grid_ie);
     DBUGF("grid:%dW", grid_ie);
-    divert.update_state();
+    if (divert_type == DIVERT_TYPE_GRID) {
+      divert.update_state();
+    }
     if (mqtt_live_pwr == mqtt_grid_ie) {
       shaper.setLivePwr(divert.getGridIe());
     }
