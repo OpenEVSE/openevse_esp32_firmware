@@ -100,6 +100,7 @@ CertificateStore certs;
 EvseManager evse(RAPI_EVSE_STREAM, eventLog);
 Scheduler scheduler(evse);
 ManualOverride manual(evse);
+bool unplugManualOverride = false;
 DivertTask divert(evse);
 #ifndef ENABLE_TSDB
 EnergyLogger energyLogger;
@@ -442,6 +443,15 @@ void loop()
     Timer3 = millis();
   }
 #endif
+
+  // scl - support for unplug/plug override of timer
+  if (unplugManualOverride) {
+    EvseProperties props;
+    props.setState(EvseState::Active);
+    props.setAutoRelease(true);
+    manual.claim(props);
+    unplugManualOverride = false;
+  }
 
   Profile_End(loop, 10);
 } // end loop
