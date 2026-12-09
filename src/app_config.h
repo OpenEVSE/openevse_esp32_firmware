@@ -236,6 +236,9 @@ extern uint32_t flags2;
 // and what an existing install already has stored — keeps the 12-hour clock
 // the 16x2 has always shown, so lcd_12h_clock reads true until changed.
 #define CONFIG2_LCD_24H_CLOCK       (1 << 1)
+// Unplugging and replugging the vehicle within a few seconds raises a manual
+// override (see replug_detector.h).
+#define CONFIG2_REPLUG_OVERRIDE     (1 << 2)
 
 #define INITIAL_CONFIG_VERSION  1
 
@@ -328,6 +331,10 @@ inline bool config_rfid_enabled() {
 
 inline bool config_labs_enabled() {
   return CONFIG2_LABS_ENABLED == (flags2 & CONFIG2_LABS_ENABLED);
+}
+
+inline bool config_replug_override() {
+  return CONFIG2_REPLUG_OVERRIDE == (flags2 & CONFIG2_REPLUG_OVERRIDE);
 }
 
 // 12-hour on the 16x2 character LCD. True while CONFIG2_LCD_24H_CLOCK is clear.

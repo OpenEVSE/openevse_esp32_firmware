@@ -39,6 +39,20 @@ Manual overrides register a high-priority *claim* on the charger; automation
 [architecture](../developer/architecture.md#evsemanager-and-the-clientpriority-system)
 for how competing claims are arbitrated.
 
+### Unplug and replug to charge now
+
+With `replug_override` on (off by default), you can start a charge from the
+vehicle without opening the app: unplug, then plug back in within 3.5 seconds.
+The charger raises the same manual override as **On**, so it charges now
+regardless of the schedule or Eco mode, and drops the override when the
+vehicle is next unplugged. A manual override that was set to outlast an
+unplug is left as it is, and the gesture does not bypass RFID, OCPP
+authorization, session limits, or safety checks.
+
+Leave it off if the plug sometimes needs re-seating to latch, since that
+would also start a charge. Set it with `{"replug_override": true}` on
+`/config`.
+
 ## Session limits
 
 The limit pills below the state-of-charge bar stop the session automatically

@@ -136,6 +136,7 @@ EvseManager::EvseManager(Stream &port, EventLog &eventLog) :
   _evseStateListener(this),
   _evseBootListener(this),
   _sessionCompleteListener(this),
+  _replugListener(this),
   _settingsChangedListener(this),
   _targetProperties(EvseState::Active),
   _hasClaims(false),
@@ -252,6 +253,7 @@ void EvseManager::setup()
   _monitor.onBootReady(&_evseBootListener);
   _monitor.onStateChange(&_evseStateListener);
   _monitor.onSessionComplete(&_sessionCompleteListener);
+  _monitor.onReplug(&_replugListener);
   _monitor.onSettingsChanged(&_settingsChangedListener);
 }
 
@@ -435,6 +437,18 @@ unsigned long EvseManager::loop(MicroTasks::WakeReason reason)
     releaseAutoReleaseClaims();
     // clear Session counter
     _monitor.clearEnergyMeterSession();
+  }
+
+  // After the session-complete handling above, which would release the
+  // override again if the unplug and the replug arrive in the same pass.
+  DBUGVAR(_replugListener.IsTriggered());
+  if(_replugListener.IsTriggered() && config_replug_override() && !manual.isActive())
+  {
+    // Unplug and replug: charge now, whatever the timer or eco mode says,
+    // until the vehicle is next unplugged. An override the user has already
+    // set, on or off, is left alone.
+    EvseProperties props(EvseState::Active);
+    manual.claim(props);
   }
 
   DBUGVAR(_settingsChangedListener.IsTriggered());

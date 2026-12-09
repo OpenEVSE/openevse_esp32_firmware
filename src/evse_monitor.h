@@ -5,6 +5,7 @@
 #include <openevse.h>
 #include <MicroTasks.h>
 #include "energy_meter.h"
+#include "replug_detector.h"
 
 #ifdef ENABLE_MCP9808
 #include <Wire.h>
@@ -136,6 +137,11 @@ class EvseMonitor : public MicroTasks::Task
     };
 
     class SettingsChangedEvent : public MicroTasks::Event
+    {
+      friend class EvseMonitor;
+    };
+
+    class ReplugEvent : public MicroTasks::Event
     {
       friend class EvseMonitor;
     };
@@ -287,6 +293,9 @@ class EvseMonitor : public MicroTasks::Task
     DataReady _data_ready;
     DataReady _boot_ready;
     StateChangeEvent _session_complete;
+
+    ReplugDetector _replug;
+    ReplugEvent _replugged;
 
     uint32_t _count;
     // Send $SY pulses. True while supervision may be armed on the controller,
@@ -721,6 +730,10 @@ class EvseMonitor : public MicroTasks::Task
     }
     void onSessionComplete(MicroTasks::EventListener *listner) {
       _session_complete.Register(listner);
+    }
+    // The vehicle was unplugged and plugged back in within REPLUG_WINDOW_MS
+    void onReplug(MicroTasks::EventListener *listner) {
+      _replugged.Register(listner);
     }
   };
 
