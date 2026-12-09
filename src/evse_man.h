@@ -247,6 +247,7 @@ class EvseManager : public MicroTasks::Task
     MicroTasks::EventListener _evseStateListener;
     MicroTasks::EventListener _evseBootListener;
     MicroTasks::EventListener _sessionCompleteListener;
+    MicroTasks::EventListener _replugListener;
     MicroTasks::EventListener _settingsChangedListener;
 
     EvseProperties _targetProperties;
