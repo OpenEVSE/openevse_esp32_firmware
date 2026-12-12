@@ -582,6 +582,16 @@ public:
   bool isLocalHost(const String& hostname) const;
 
   /**
+   * @brief True once discovery has nothing left to find for this group:
+   * there is at least one joined remote member, and every one of them is
+   * online with a known device id. LoadSharingDiscoveryTask then browses at
+   * its slow interval instead of every few seconds (#33 in the crash
+   * service: each browse briefly holds several copies of every peer, which a
+   * no-PSRAM board in a full group cannot always afford).
+   */
+  bool isSettled() const;
+
+  /**
    * @brief Get the local device's mDNS hostname (e.g., "openevse-abcd.local").
    */
   String getLocalHostname() const;

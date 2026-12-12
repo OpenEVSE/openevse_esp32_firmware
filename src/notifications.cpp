@@ -342,7 +342,7 @@ const char *notification_short_text(const char *id)
   if(0 == strcmp(id, "safety.vent_check"))        return "VENT CHECK OFF";
   if(0 == strcmp(id, "safety.temp_check"))        return "TEMP MONITOR OFF";
   if(0 == strcmp(id, "fault.gfci_tripped"))       return "GFCI HAS TRIPPED";
-  if(0 == strcmp(id, "fault.no_ground"))          return "GROUND FAULT LOGGED";
+  if(0 == strcmp(id, "fault.no_ground"))          return "NO GROUND LOGGED";
   if(0 == strcmp(id, "fault.stuck_relay"))        return "STUCK RELAY LOGGED";
   if(0 == strcmp(id, "thermal.throttling"))       return "REDUCING CURRENT - HOT";
   if(0 == strcmp(id, "thermal.high_temp"))        return "TEMPERATURE HIGH";

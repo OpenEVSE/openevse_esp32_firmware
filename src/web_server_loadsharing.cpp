@@ -492,6 +492,10 @@ void handleLoadSharingStatus(MongooseHttpServerRequest *request, MongooseHttpSer
         statusObj["max_current"] = evse.getMaxConfiguredCurrent();
         statusObj["priority"] = fullPeer->getPriority();
       } else {
+        // Whether this device holds a poll connection to the peer. Only the
+        // controller polls, so on a member this is false for every peer.
+        peerObj["polled"] = loadSharingPeerPoller.isPolling(peerInfo.hostname);
+
         // Surface why a joined member is unusable. Without this an unresolvable
         // hostname just reads as offline, and the resulting group failsafe has
         // no visible cause.
@@ -525,9 +529,11 @@ void handleLoadSharingStatus(MongooseHttpServerRequest *request, MongooseHttpSer
   // Explain an active failsafe. Any offline member derates the whole group, so
   // name the members responsible rather than leaving the user to infer it.
   if (loadSharingGroupState.isFailsafeActive()) {
+    // A member doesn't poll its peers, so it can only report the missing
+    // allocation, not which station caused it.
     String offlineHosts;
     for (const auto& peerInfo : peersList) {
-      if (peerInfo.joined && !peerInfo.online) {
+      if (peerInfo.joined && !peerInfo.online && !loadSharingGroupState.isMember()) {
         if (!offlineHosts.isEmpty()) offlineHosts += ", ";
         offlineHosts += peerInfo.hostname;
       }

@@ -133,3 +133,58 @@ TEST_CASE("local peer refresh reports the running fallback and preserves remote 
   CHECK(peers[0].ipAddress == "127.0.0.1");
   CHECK_FALSE(peers[1].online);
 }
+
+/** Add one joined remote member to the group with the given identity and reachability. */
+static void addMember(LoadSharingGroupState &group, const char *host, const char *id, bool online) {
+  LoadSharingPeer peer(host);
+  peer.setJoined(true);
+  peer.setId(id);
+  peer.setOnline(online);
+  group.getPeers().push_back(peer);
+}
+
+TEST_CASE("a group with no remote members is not settled, so discovery keeps looking") {
+  EmptyPeerFilesystem filesystem;
+  LoadSharingGroupState group;
+  group.loadGroupPeers();
+  CHECK_FALSE(group.isSettled());
+}
+
+TEST_CASE("a group is settled once every joined member is online with a known id") {
+  EmptyPeerFilesystem filesystem;
+  LoadSharingGroupState group;
+  group.loadGroupPeers();
+  addMember(group, "openevse-ev1.local", "efcdab907956", true);
+  addMember(group, "openevse-ev2.local", "efcdab907a56", true);
+  CHECK(group.isSettled());
+}
+
+TEST_CASE("one offline member keeps the group unsettled") {
+  EmptyPeerFilesystem filesystem;
+  LoadSharingGroupState group;
+  group.loadGroupPeers();
+  addMember(group, "openevse-ev1.local", "efcdab907956", true);
+  addMember(group, "openevse-ev2.local", "efcdab907a56", false);
+  CHECK_FALSE(group.isSettled());
+}
+
+TEST_CASE("a member added by address whose id is not yet known keeps the group unsettled") {
+  EmptyPeerFilesystem filesystem;
+  LoadSharingGroupState group;
+  group.loadGroupPeers();
+  addMember(group, "openevse-ev1.local", "efcdab907956", true);
+  addMember(group, "10.0.0.9:8002", "", true);
+  CHECK_FALSE(group.isSettled());
+}
+
+TEST_CASE("discovered peers that are not members do not affect settling") {
+  EmptyPeerFilesystem filesystem;
+  LoadSharingGroupState group;
+  group.loadGroupPeers();
+  addMember(group, "openevse-ev1.local", "efcdab907956", true);
+  LoadSharingPeer bystander("openevse-other.local");
+  bystander.setJoined(false);
+  bystander.setOnline(false);
+  group.getPeers().push_back(bystander);
+  CHECK(group.isSettled());
+}

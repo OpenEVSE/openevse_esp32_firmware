@@ -13,7 +13,7 @@ Feature: First-run setup wizard
 
   Scenario: The wizard saves charger basics as it goes
     Given I have the dashboard open
-    When I continue to the "Charger basics" step
+    When I continue to the "Station basics" step
     And I set the maximum current to 24 A
     And I continue to the "Time" step
     Then the charger's maximum current is 24 A

@@ -160,7 +160,7 @@ void fault_screen_update(const FaultScreenData &d)
     // rather than a state to render. Say so plainly instead of showing an empty
     // page that looks like the fault cleared.
     lv_label_set_text(title_lbl, "FAULT");
-    lv_label_set_text(what_lbl, "The charger reported a fault this firmware does not recognise.");
+    lv_label_set_text(what_lbl, "The station reported a fault this firmware does not recognise.");
     for(int i = 0; i < FAULT_STEPS_MAX; i++) {
       lv_obj_add_flag(step_lbl[i], LV_OBJ_FLAG_HIDDEN);
     }
