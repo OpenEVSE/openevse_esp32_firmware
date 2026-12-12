@@ -105,6 +105,7 @@ void PN532::stop() {
         }
     }
     status = DeviceStatus::NOT_ACTIVE;
+    _init_nacks = 0;
     listen = false;
     listenAck = false;
     hasContact = false;
@@ -166,8 +167,17 @@ unsigned long PN532::loop(MicroTasks::WakeReason reason){
     return ACK_DELAY;
 }
 
+// initialize() frames in a row the PN532 must fail to ACK before it counts as
+// missing; one NACK can just mean it was busy. Init runs about once a second
+// while not ACTIVE, so this reports a missing reader after ~3 s.
+#define PN532_INIT_NACK_FAILURE 3
+
 bool PN532::readerFailure() {
-    return config_rfid_enabled() && status == DeviceStatus::FAILED;
+    // FAILED: an established connection was lost. _init_nacks: the reader
+    // never answered (none fitted, or explicitly selected but absent) --
+    // without this, NOT_ACTIVE would report no failure forever.
+    return config_rfid_enabled() &&
+           (status == DeviceStatus::FAILED || _init_nacks >= PN532_INIT_NACK_FAILURE);
 }
 
 bool PN532::readerPresent() {
@@ -185,7 +195,11 @@ void PN532::initialize() {
                                    0x17};
     Wire.beginTransmission(PN532_I2C_ADDRESS);
     Wire.write(SAMConfiguration, sizeof(SAMConfiguration) / sizeof(*SAMConfiguration));
-    Wire.endTransmission();
+    if (Wire.endTransmission() == 0) {
+        _init_nacks = 0;
+    } else if (_init_nacks < 255) {
+        _init_nacks++;
+    }
 
     listen = true;
 }

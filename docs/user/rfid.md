@@ -35,6 +35,10 @@ the build (config `rfid_type`; the list comes from `rfid_types` in `/config`).
   whether or not RFID is enabled, so the page can show the fitted reader before
   you switch it on; switching RFID on does not detect again.
   Once a reader is found it is kept until reboot or a change of setting.
+- A scheduled RFID window that starts during that boot window is enforced
+  (a badge is required) rather than skipped, since the reader may still be
+  found. If detection then finds nothing, the window stays locked and the
+  status shows a reader failure until it ends.
 - **Readers are not hot-pluggable.** Fit or connect the reader with the unit
   powered off; a reader connected after boot is not picked up until a reboot
   (or a change of the *Reader hardware* setting, which starts a new detection

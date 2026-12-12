@@ -151,8 +151,9 @@ bool RfidReaderSelect::readerFailure() {
     if (_active) {
         return _active->readerFailure();
     }
-    // Same as the null device: RFID on with no reader is a failure.
-    return config_rfid_enabled();
+    // Same as the null device: RFID on with no reader is a failure. So is a
+    // scheduler window that is enforcing RFID (see probeReader()).
+    return config_rfid_enabled() || _timer_scanning;
 }
 
 bool RfidReaderSelect::readerPresent() {
@@ -160,8 +161,22 @@ bool RfidReaderSelect::readerPresent() {
 }
 
 bool RfidReaderSelect::probeReader() {
-    // Probes the selected reader only; never starts detection (no hot-plug).
-    return _active && _active->probeReader();
+    if (_active) {
+        return _active->probeReader();
+    }
+    if (_detect_left > 0 && autoMode()) {
+        // Still inside the boot detection window (a scheduler RFID window can
+        // start here). Try a pass now; if detection is still unresolved,
+        // report a reader so the caller enforces RFID rather than skipping it
+        // -- fail closed for access control. setTimerScanning() is kept and
+        // handed to the reader if one is found. Once the passes run out with
+        // nothing found this returns false. It never restarts detection.
+        if (detectNow()) {
+            return _active->probeReader();
+        }
+        return _detect_left > 0;
+    }
+    return false;
 }
 
 void RfidReaderSelect::setTimerScanning(bool active) {

@@ -27,6 +27,7 @@ private:
     bool _reader_present = false;   // probed once on the I2C bus at boot
     bool _timer_scanning = false;   // true while a scheduler timer window needs scanning
     bool _wire_ready = false;
+    uint8_t _init_nacks = 0;        // consecutive initialize() frames not ACKed
 
     void initialize();
     void poll();
