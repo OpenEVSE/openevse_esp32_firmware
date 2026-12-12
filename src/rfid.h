@@ -10,6 +10,7 @@
 #include <MicroTasks.h>
 
 #include "evse_man.h"
+#include "rfid_hw.h"
 
 class RfidReader {
 public:
@@ -24,6 +25,16 @@ public:
     virtual bool probeReader() { return readerPresent(); }
     // Drive scanning even when global RFID is off (timer-window use-case).
     virtual void setTimerScanning(bool active) = 0;
+
+    // Stable hardware id ("pn532", "rc522", "clrc663"); "" when none.
+    virtual const char *readerType() { return ""; }
+    // Bring the bus up and check for the chip WITHOUT starting to scan, so a
+    // multi-reader build can try each driver in turn.
+    virtual bool detect() { return probeReader(); }
+    // Start / stop the driver's scanning task. stop() also turns the RF field
+    // off; the bus stays up for a later detect().
+    virtual void start() {}
+    virtual void stop() {}
 };
 
 class RfidReaderNullDevice : public RfidReader {
@@ -72,6 +83,7 @@ class RfidTask : public MicroTasks::Task {
         bool communicationFails();
         bool readerPresent();
         bool probeReader();
+        const char *readerType();
 
         void setOnCardScanned(std::function<bool(const String& idTag)> *onCardScanned);
 
