@@ -176,7 +176,8 @@ bool PN532::readerFailure() {
     // FAILED: an established connection was lost. _init_nacks: the reader
     // never answered (none fitted, or explicitly selected but absent) --
     // without this, NOT_ACTIVE would report no failure forever.
-    return config_rfid_enabled() &&
+    // Reported during timer-only scanning too, like the SPI drivers.
+    return (config_rfid_enabled() || _timer_scanning) &&
            (status == DeviceStatus::FAILED || _init_nacks >= PN532_INIT_NACK_FAILURE);
 }
 
