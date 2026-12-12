@@ -82,6 +82,13 @@ extern uint32_t heartbeat_current_cfg;
         EVSE_MONITOR_SERIAL_BOOT_READY \
 )
 
+static_assert(REPLUG_STATE_NOT_CONNECTED == OPENEVSE_STATE_NOT_CONNECTED &&
+              REPLUG_STATE_CONNECTED == OPENEVSE_STATE_CONNECTED &&
+              REPLUG_STATE_CHARGING == OPENEVSE_STATE_CHARGING &&
+              REPLUG_STATE_SLEEPING == OPENEVSE_STATE_SLEEPING &&
+              REPLUG_STATE_DISABLED == OPENEVSE_STATE_DISABLED,
+              "replug_detector.h is out of step with the OpenEVSE library");
+
 #define EVSE_MONITOR_SESSION_COMPLETE_MASK      OPENEVSE_VFLAG_EV_CONNECTED
 #define EVSE_MONITOR_SESSION_COMPLETE_TRIGGER   0
 
@@ -267,6 +274,9 @@ void EvseMonitor::evseBoot(const char *firmware)
 
   snprintf(_firmware_version, sizeof(_firmware_version), "%s", firmware);
 
+  // A restarting controller reports not connected for a moment
+  _replug.reset();
+
   // Invalidate controller-reported state that has no "known" gate of its own
   // and would otherwise keep serving the previous controller's values
   // indefinitely if this one doesn't support/answer the query - e.g. a
@@ -425,6 +435,10 @@ void EvseMonitor::updateEvseState(uint8_t evse_state, uint8_t pilot_state, uint3
       }
     }
     _session_complete.update(getFlags());
+
+    if(_replug.update(evse_state, _state.isVehicleConnected(), millis())) {
+      _replugged.Trigger();
+    }
   }
 }
 

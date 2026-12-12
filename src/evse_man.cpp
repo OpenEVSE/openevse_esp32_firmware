@@ -136,6 +136,7 @@ EvseManager::EvseManager(Stream &port, EventLog &eventLog) :
   _evseStateListener(this),
   _evseBootListener(this),
   _sessionCompleteListener(this),
+  _replugListener(this),
   _settingsChangedListener(this),
   _targetProperties(EvseState::Active),
   _hasClaims(false),
@@ -252,6 +253,7 @@ void EvseManager::setup()
   _monitor.onBootReady(&_evseBootListener);
   _monitor.onStateChange(&_evseStateListener);
   _monitor.onSessionComplete(&_sessionCompleteListener);
+  _monitor.onReplug(&_replugListener);
   _monitor.onSettingsChanged(&_settingsChangedListener);
 }
 
@@ -435,6 +437,23 @@ unsigned long EvseManager::loop(MicroTasks::WakeReason reason)
     releaseAutoReleaseClaims();
     // clear Session counter
     _monitor.clearEnergyMeterSession();
+  }
+
+  // This runs in its own wake, after the session-complete wake. MicroTasks
+  // wakes this task once per triggered event, in event-list order, and that
+  // order comes from EvseMonitor declaring _session_complete before
+  // _replugged. Keep it: the other order would release this claim straight
+  // away via releaseAutoReleaseClaims().
+  DBUGVAR(_replugListener.IsTriggered());
+  if(_replugListener.IsTriggered() && config_replug_override() && !manual.isActive())
+  {
+    // Unplug and replug: charge now, whatever the timer or eco mode says,
+    // until the vehicle is next unplugged. A manual override with the default
+    // auto_release was already released by the unplug, so this raises Active.
+    // Only an override with auto_release: false survives the unplug, and that
+    // one, on or off, is left alone.
+    EvseProperties props(EvseState::Active);
+    manual.claim(props);
   }
 
   DBUGVAR(_settingsChangedListener.IsTriggered());
