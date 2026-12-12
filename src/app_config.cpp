@@ -736,12 +736,8 @@ void config_changed(String name)
     OcppTask::notifyConfigChanged();
     evse.setSleepForDisable(!config_pause_uses_disabled());
 #if defined(RFID_MULTI_READER)
-    // rfid_enabled lives in flags: switching it on kicks auto-detection.
-    rfidSelect.notifyConfigChanged(false);
-#endif
-#if defined(RFID_MULTI_READER)
   } else if(name == "rfid_type") {
-    rfidSelect.notifyConfigChanged(true);
+    rfidSelect.notifyConfigChanged();
 #endif
   } else if(name.startsWith("mqtt_")) {
     mqtt.restartConnection();

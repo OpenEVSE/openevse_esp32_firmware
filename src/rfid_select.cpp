@@ -16,8 +16,14 @@
 #include "debug.h"
 #include "event.h"
 
-#define DETECT_RETRY_MS   5000UL
-#define IDLE_LOOP_MS      1000
+// Auto mode: a fixed number of detection passes after boot (or after
+// rfid_type is changed), then stop. Readers are not hot-pluggable — one that
+// isn't found in this window needs a reboot. The window allows for a reader
+// that powers up slowly, without probing the buses forever on a board that
+// has none fitted.
+#define DETECT_ATTEMPTS      5
+#define DETECT_INTERVAL_MS   2000UL
+#define IDLE_LOOP_MS         1000
 
 void RfidReaderSelect::add(RfidReader &reader) {
     if (_count < RFID_SELECT_MAX_READERS) {
@@ -29,6 +35,7 @@ void RfidReaderSelect::add(RfidReader &reader) {
 void RfidReaderSelect::begin() {
     // Select at boot (detecting in auto mode) even with RFID disabled, so the
     // UI can say which reader is fitted before the feature is switched on.
+    // Turning RFID on later does not detect again.
     apply();
     MicroTask.startTask(this);
     // From here on selection changes are pushed to web/MQTT clients; at boot
@@ -52,6 +59,10 @@ bool RfidReaderSelect::autoMode() {
 }
 
 bool RfidReaderSelect::detectNow() {
+    if (_detect_left == 0) {
+        return false;
+    }
+    _detect_left--;
     for (uint8_t i = 0; i < _count; i++) {
         if (_readers[i]->detect()) {
             DBUGF("[rfid] auto-detected %s", _readers[i]->readerType());
@@ -59,7 +70,11 @@ bool RfidReaderSelect::detectNow() {
             return true;
         }
     }
-    _next_detect = millis() + DETECT_RETRY_MS;
+    if (_detect_left > 0) {
+        _next_detect = millis() + DETECT_INTERVAL_MS;
+    } else {
+        DBUGLN("[rfid] no reader found, auto-detection stopped until reboot");
+    }
     return false;
 }
 
@@ -88,6 +103,9 @@ void RfidReaderSelect::apply() {
         _active = nullptr;
     }
 
+    // Boot, or a deliberate rfid_type change: start a fresh, bounded pass.
+    _detect_left = DETECT_ATTEMPTS;
+
     RfidReader *chosen = find(rfid_type);
     if (chosen) {
         // Explicit choice: use it even if it isn't answering right now — the
@@ -100,12 +118,10 @@ void RfidReaderSelect::apply() {
     }
 }
 
-void RfidReaderSelect::notifyConfigChanged(bool typeChanged) {
-    if (typeChanged) {
-        _reselect = true;
-    }
-    // An rfid_enabled switch-on should start auto-detection right away.
-    _next_detect = 0;
+void RfidReaderSelect::notifyConfigChanged() {
+    // rfid_type changed. (Switching rfid_enabled on does not re-detect: the
+    // reader found, or not found, at boot stands until reboot.)
+    _reselect = true;
     MicroTask.wakeTask(this);
 }
 
@@ -117,10 +133,9 @@ unsigned long RfidReaderSelect::loop(MicroTasks::WakeReason reason) {
         return IDLE_LOOP_MS;
     }
 
-    if (!_active && autoMode() && (config_rfid_enabled() || _timer_scanning)) {
-        if (_next_detect == 0 || (long)(millis() - _next_detect) >= 0) {
-            detectNow();
-        }
+    if (!_active && _detect_left > 0 && autoMode() &&
+        (long)(millis() - _next_detect) >= 0) {
+        detectNow();
     }
     return IDLE_LOOP_MS;
 }
@@ -145,9 +160,7 @@ bool RfidReaderSelect::readerPresent() {
 }
 
 bool RfidReaderSelect::probeReader() {
-    if (!_active && autoMode()) {
-        detectNow();
-    }
+    // Probes the selected reader only; never starts detection (no hot-plug).
     return _active && _active->probeReader();
 }
 

@@ -566,7 +566,9 @@ properties:
     type: string
     description: >-
       RFID reader hardware: `auto` (detect) or one of `rfid_types`. Only on
-      builds that carry more than one reader driver
+      builds that carry more than one reader driver. `auto` probes for about
+      10 s after boot (and after this setting changes), then stops; readers
+      are not hot-pluggable
     default: auto
   rfid_types:
     type: array

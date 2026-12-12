@@ -6,8 +6,9 @@
  * ("pn532", "rc522", "clrc663"). In auto mode each driver is asked to detect
  * its chip in turn — PN532 (I2C) first, then CLRC663, then RC522 (both SPI,
  * same chip-select) — and the first one found becomes the active reader until
- * reboot or a change of rfid_type. While nothing is found, detection is
- * retried whenever RFID is enabled (or a scheduler window needs it).
+ * reboot or a change of rfid_type. Detection runs a few times just after boot
+ * (whether or not RFID is enabled) and then stops; readers are not
+ * hot-pluggable, so one fitted or connected later needs a reboot.
  *
  * RfidTask talks to this class as its single RfidReader; it forwards to the
  * active driver. Only the active driver's scanning task runs.
@@ -36,6 +37,7 @@ private:
     bool _reselect = false;           // rfid_type changed, apply on next loop
     bool _notify = false;             // send selection events (after boot)
     unsigned long _next_detect = 0;   // auto mode: earliest next detection pass
+    uint8_t _detect_left = 0;         // auto mode: detection passes remaining
 
     RfidReader *find(const String &type);
     bool autoMode();
@@ -52,8 +54,8 @@ public:
     // Register a driver; order is the auto-detection order.
     void add(RfidReader &reader);
     void begin();
-    // Config changed (rfid_type or the flags carrying rfid_enabled).
-    void notifyConfigChanged(bool typeChanged);
+    // rfid_type changed: stop the current reader and select again.
+    void notifyConfigChanged();
 
     // Ids of the compiled-in drivers, in detection order.
     uint8_t count() const { return _count; }

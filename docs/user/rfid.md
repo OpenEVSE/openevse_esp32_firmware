@@ -30,9 +30,15 @@ Settings → RFID → **Reader hardware** lists *Auto-detect* plus every driver 
 the build (config `rfid_type`; the list comes from `rfid_types` in `/config`).
 
 - **Auto-detect** (default) probes PN532 (I2C), then CLRC663, then RC522 at boot
-  and uses the first one that answers. If none does, detection is retried every
-  5 s while RFID is enabled — including straight after it is switched on.
+  and uses the first one that answers. If none does, it tries again every 2 s,
+  five attempts in all (about 10 s after boot), and then stops. Detection runs
+  whether or not RFID is enabled, so the page can show the fitted reader before
+  you switch it on; switching RFID on does not detect again.
   Once a reader is found it is kept until reboot or a change of setting.
+- **Readers are not hot-pluggable.** Fit or connect the reader with the unit
+  powered off; a reader connected after boot is not picked up until a reboot
+  (or a change of the *Reader hardware* setting, which starts a new detection
+  pass).
 - Picking a specific reader skips detection; if it isn't answering, the status
   shows a reader failure and the driver keeps retrying.
 
