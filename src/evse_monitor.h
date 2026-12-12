@@ -292,6 +292,10 @@ class EvseMonitor : public MicroTasks::Task
 
     DataReady _data_ready;
     DataReady _boot_ready;
+    // Declaration order matters: MicroTasks fires events in construction
+    // order, and EvseManager::loop() relies on _session_complete waking it
+    // before _replugged. Reversed, the session-complete handling would
+    // release the replug_override claim as soon as it is made.
     StateChangeEvent _session_complete;
 
     ReplugDetector _replug;

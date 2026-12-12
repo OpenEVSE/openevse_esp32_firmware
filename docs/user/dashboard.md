@@ -53,6 +53,8 @@ Leave it off if the plug sometimes needs re-seating to latch, since that
 would also start a charge. Set it with `{"replug_override": true}` on
 `/config`.
 
+The gesture does not work while `pause_uses_disabled` is on.
+
 ## Session limits
 
 The limit pills below the state-of-charge bar stop the session automatically

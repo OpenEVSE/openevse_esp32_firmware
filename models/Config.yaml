@@ -385,7 +385,7 @@ properties:
     type: boolean
     default: false
     description: |
-      Unplugging the vehicle and plugging it back in within 3.5 seconds raises a manual override that starts charging, ahead of the timer, eco mode and API claims, until the vehicle is next unplugged. A manual override that outlasts the unplug is left as it is.
+      Unplugging the vehicle and plugging it back in within 3.5 seconds raises a manual override that starts charging, ahead of the timer, eco mode and API claims, until the vehicle is next unplugged. A manual override that outlasts the unplug is left as it is. Does not work while pause_uses_disabled is on.
   loadsharing_enabled:
     type: boolean
     default: false
