@@ -172,7 +172,9 @@ bool RfidReaderSelect::probeReader() {
         // handed to the reader if one is found. Once the passes run out with
         // nothing found this returns false. It never restarts detection.
         if (detectNow()) {
-            return _active->probeReader();
+            // detect() has just answered; don't probe again -- a second
+            // transaction that NACKs would make the scheduler skip RFID.
+            return true;
         }
         return _detect_left > 0;
     }
