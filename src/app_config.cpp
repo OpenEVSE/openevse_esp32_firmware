@@ -22,6 +22,10 @@
 #include "flash_migrate.h"
 
 #include "web_auth_secret.h"
+#include "rfid_hw.h"
+#if defined(RFID_MULTI_READER)
+#include "rfid_select.h"
+#endif
 
 // Needed unconditionally: ConfigOptLoadSharingRole (below) uses
 // loadSharingRoleFromJson() to register the loadsharing_role opt, and that
@@ -209,6 +213,9 @@ uint8_t led_brightness;
 
 // RFID storage
 String rfid_storage;
+#if defined(RFID_MULTI_READER)
+String rfid_type;
+#endif
 
 // Scheduler settings
 uint32_t scheduler_start_window;
@@ -470,6 +477,9 @@ ConfigOpt *opts[] =
 
 // RFID storage
   new ConfigOptDefinition<String>(rfid_storage, "", "rfid_storage", "rs"),
+#if defined(RFID_MULTI_READER)
+  new ConfigOptDefinition<String>(rfid_type, "auto", "rfid_type", "rft"),
+#endif
 
 #if RGB_LED
 // LED brightness
@@ -728,6 +738,10 @@ void config_changed(String name)
     timeManager.setDhcpEnabled(config_sntp_dhcp());
     OcppTask::notifyConfigChanged();
     evse.setSleepForDisable(!config_pause_uses_disabled());
+#if defined(RFID_MULTI_READER)
+  } else if(name == "rfid_type") {
+    rfidSelect.notifyConfigChanged();
+#endif
   } else if(name.startsWith("mqtt_")) {
     mqtt.restartConnection();
   } else if(name.startsWith("shelly_lnm_")) {
@@ -1281,6 +1295,16 @@ bool config_serialize(JsonDocument &doc, bool longNames, bool compactOutput, boo
   // offers the action only when this is present: firmware without it would
   // load such a timer as a plain stop event.
   doc["schedule_reboot"] = true;
+#if defined(RFID_MULTI_READER)
+  // Reader drivers in this build, in auto-detect order. Present only on
+  // multi-reader builds; the UI offers the rfid_type picker when it is.
+  {
+    JsonArray rfid_types = doc["rfid_types"].to<JsonArray>();
+    for(uint8_t i = 0; i < rfidSelect.count(); i++) {
+      rfid_types.add(rfidSelect.typeAt(i));
+    }
+  }
+#endif
 
   // RAPI console (/r) accepts every command: the installer override (which
   // lapses after RAPI_CONSOLE_UNLOCK_TIMEOUT_MS or on reboot), or an

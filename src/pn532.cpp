@@ -43,17 +43,73 @@
 #define PN532_CMD_INAUTOPOLL_RESPONSE 0x61
 
 #define I2C_READ_BUFFSIZE 35 //might increase later
+#define PN532_STOP_ATTEMPTS 3 //I2C writes tried per frame when shutting down
 
 PN532::PN532() : MicroTasks::Task() {
     
 }
 
 void PN532::begin() {
-    Wire.begin(I2C_SDA, I2C_SCL);
     // I2C presence probe: a reader ACKs its address even when RFID isn't
     // enabled, so the UI can report whether one is connected.
-    probeReader();
+    detect();
+    start();
+}
+
+bool PN532::detect() {
+    if (!_wire_ready) {
+        Wire.begin(I2C_SDA, I2C_SCL);
+        _wire_ready = true;
+    }
+    return probeReader();
+}
+
+void PN532::start() {
     MicroTask.startTask(this);
+    // stopTask() parks the task forever and startTask() doesn't reschedule
+    // it, so wake it explicitly or a re-selected reader would never poll.
+    MicroTask.wakeTask(this);
+}
+
+void PN532::stop() {
+    MicroTask.stopTask(this);
+    if (readerPresent()) {
+        // Abort any InAutoPoll in progress (ACK frame), then switch the RF
+        // field off (RFConfiguration, CfgItem 0x01 = 0x00) so it can't
+        // interfere with another reader. NXP manual pages 30 and 101.
+        static const uint8_t Abort [] = {0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00};
+        static const uint8_t RfOff [] = {0x00, 0xFF, 0x04, 0xFC,
+                                         0xD4, 0x32, 0x01, 0x00,
+                                         0xF9};
+        // A NACK means the PN532 was busy and didn't take the frame, so retry
+        // a few times (bounded: < 10 ms total). stop() can't report failure;
+        // if every attempt fails the field may stay on until the next init.
+        bool aborted = false;
+        for (uint8_t i = 0; i < PN532_STOP_ATTEMPTS && !aborted; i++) {
+            Wire.beginTransmission(PN532_I2C_ADDRESS);
+            Wire.write(Abort, sizeof(Abort));
+            aborted = (Wire.endTransmission() == 0);
+            delay(2);
+        }
+        bool rfOff = false;
+        for (uint8_t i = 0; i < PN532_STOP_ATTEMPTS && !rfOff; i++) {
+            if (i) {
+                delay(2);
+            }
+            Wire.beginTransmission(PN532_I2C_ADDRESS);
+            Wire.write(RfOff, sizeof(RfOff));
+            rfOff = (Wire.endTransmission() == 0);
+        }
+        if (!rfOff) {
+            DBUGLN(F("[rfid] PN532 did not accept RF-off"));
+        }
+    }
+    status = DeviceStatus::NOT_ACTIVE;
+    _init_nacks = 0;
+    listen = false;
+    listenAck = false;
+    hasContact = false;
+    pollCount = 0;
 }
 
 bool PN532::probeReader() {
@@ -111,8 +167,18 @@ unsigned long PN532::loop(MicroTasks::WakeReason reason){
     return ACK_DELAY;
 }
 
+// initialize() frames in a row the PN532 must fail to ACK before it counts as
+// missing; one NACK can just mean it was busy. Init runs about once a second
+// while not ACTIVE, so this reports a missing reader after ~3 s.
+#define PN532_INIT_NACK_FAILURE 3
+
 bool PN532::readerFailure() {
-    return config_rfid_enabled() && status == DeviceStatus::FAILED;
+    // FAILED: an established connection was lost. _init_nacks: the reader
+    // never answered (none fitted, or explicitly selected but absent) --
+    // without this, NOT_ACTIVE would report no failure forever.
+    // Reported during timer-only scanning too, like the SPI drivers.
+    return (config_rfid_enabled() || _timer_scanning) &&
+           (status == DeviceStatus::FAILED || _init_nacks >= PN532_INIT_NACK_FAILURE);
 }
 
 bool PN532::readerPresent() {
@@ -130,7 +196,11 @@ void PN532::initialize() {
                                    0x17};
     Wire.beginTransmission(PN532_I2C_ADDRESS);
     Wire.write(SAMConfiguration, sizeof(SAMConfiguration) / sizeof(*SAMConfiguration));
-    Wire.endTransmission();
+    if (Wire.endTransmission() == 0) {
+        _init_nacks = 0;
+    } else if (_init_nacks < 255) {
+        _init_nacks++;
+    }
 
     listen = true;
 }
