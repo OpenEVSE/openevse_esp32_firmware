@@ -30,6 +30,11 @@ page compares its name with the running build:
   (a local build, or a CI artifact from before images were named) also gets
   the warning, because its name says nothing about the board it is for.
 
+- **A support file** (`bootloader.bin`, `partitions.bin`,
+  `ota_data_initial.bin`, `boot_app0.bin`): these come in the same zip but
+  are not firmware; they are only written over USB (see below). The page
+  says so and **Install firmware** stays disabled.
+
 A browser's copy suffix (`openevse_wifi_v1 (1).bin`) is ignored. The check
 reads only the file name, so a renamed file can still pass it.
 
