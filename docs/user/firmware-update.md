@@ -15,6 +15,23 @@ published at
 > Be sure to pick the correct `.bin` for your hardware (e.g.
 > `openevse_wifi_v1.bin` for the standard OpenEVSE WiFi module,
 > `olimex_esp32-gateway-e.bin` for the wired-Ethernet gateway).
+> The page shows the build this station runs ("Device Build Environment");
+> the file to upload is that name plus `.bin`.
+
+Every image is named after the build it was made for, both on the releases
+page and inside the zip of a CI build artifact. When you choose a file, the
+page compares its name with the running build:
+
+- **Names match**: the page says so and installs as normal.
+- **Names differ**: the page warns that the hardware (display,
+  communications, LEDs, etc.) may not work as expected and turns **Install
+  firmware** red. Clicking it opens a last "Install a different build?"
+  dialog, where you can install anyway or cancel. A generic `firmware.bin`
+  (a local build, or a CI artifact from before images were named) also gets
+  the warning, because its name says nothing about the board it is for.
+
+A browser's copy suffix (`openevse_wifi_v1 (1).bin`) is ignored. The check
+reads only the file name, so a renamed file can still pass it.
 
 If the web interface won't load, the same upload works from the command line:
 

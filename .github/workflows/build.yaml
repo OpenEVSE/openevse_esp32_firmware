@@ -296,6 +296,18 @@ jobs:
         python scripts/sign_firmware.py --key-env OTA_SIGNING_KEY \
           ".pio/build/${{ matrix.env }}/firmware.bin" ".pio/build/${{ matrix.env }}/firmware.bin"
 
+    - name: Name the image after its build
+      # Ship the app image as <env>.bin, not the generic firmware.bin, so a user
+      # flashing by hand can see which build it is, and the web UI's manual
+      # update can warn when the file's name does not match the running build.
+      # Runs after signing, which works on firmware.bin in place.
+      if: matrix.env != 'native_openevse'
+      run: |
+        dir=".pio/build/${{ matrix.env }}"
+        if [ -f "$dir/firmware.bin" ]; then
+          mv "$dir/firmware.bin" "$dir/${{ matrix.env }}.bin"
+        fi
+
     - name: Upload output to GitHub
       uses: actions/upload-artifact@v7
       with:
@@ -459,9 +471,12 @@ jobs:
 
     - name: Rename images to something more sensible
       run: |
-        find artifacts -name 'firmware.bin' | while read -r image; do
-          dir=$(dirname "${image}")
+        # Each <env>.bin artifact holds its image already named <env>.bin
+        # (see "Name the image after its build"); lift it to the top level.
+        for dir in artifacts/*.bin; do
           board=$(basename "${dir}")
+          image="${dir}/${board}"
+          [ -f "$image" ] || continue
           echo mv "$image" "$board"
           mv "$image" "$board"
         done
