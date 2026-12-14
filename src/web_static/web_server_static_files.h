@@ -1,12 +1,12 @@
 #include "web_server.apple_touch_icon_png.h"
 #include "web_server.assets_charts_BYLOAqTL_js_gz.h"
 #include "web_server.assets_charts_CnsZ1jie_css_gz.h"
-#include "web_server.assets_en_BBG01JbG_js_gz.h"
-#include "web_server.assets_es_Cb7N2bGB_js_gz.h"
-#include "web_server.assets_fr_C9d9iLjT_js_gz.h"
-#include "web_server.assets_hu_DfGlbnI9_js_gz.h"
-#include "web_server.assets_index_BWjJhAwI_js_gz.h"
+#include "web_server.assets_en_C53Sl8aZ_js_gz.h"
+#include "web_server.assets_es_BGl7jrnF_js_gz.h"
+#include "web_server.assets_fr_DGpFM0gA_js_gz.h"
+#include "web_server.assets_hu_BibrDjEC_js_gz.h"
 #include "web_server.assets_index_BqCseU_F_css_gz.h"
+#include "web_server.assets_index_CLKRS0Hq_js_gz.h"
 #include "web_server.assets_rolldown_runtime_WkwZ5CU__js_gz.h"
 #include "web_server.assets_vendor_fPZvbOuC_js_gz.h"
 #include "web_server.favicon_ico.h"
@@ -20,12 +20,12 @@ StaticFile web_server_static_files[] = {
   { "/apple-touch-icon.png", CONTENT_APPLE_TOUCH_ICON_PNG, sizeof(CONTENT_APPLE_TOUCH_ICON_PNG) - 1, _CONTENT_TYPE_PNG, CONTENT_APPLE_TOUCH_ICON_PNG_ETAG, NULL },
   { "/assets/charts-BYLOAqTL.js", CONTENT_CHARTS_BYLOAQTL_JS_GZ, sizeof(CONTENT_CHARTS_BYLOAQTL_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_CHARTS_BYLOAQTL_JS_GZ_ETAG, "gzip" },
   { "/assets/charts-CnsZ1jie.css", CONTENT_CHARTS_CNSZ1JIE_CSS_GZ, sizeof(CONTENT_CHARTS_CNSZ1JIE_CSS_GZ) - 1, _CONTENT_TYPE_CSS, CONTENT_CHARTS_CNSZ1JIE_CSS_GZ_ETAG, "gzip" },
-  { "/assets/en-BBG01JbG.js", CONTENT_EN_BBG01JBG_JS_GZ, sizeof(CONTENT_EN_BBG01JBG_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_EN_BBG01JBG_JS_GZ_ETAG, "gzip" },
-  { "/assets/es-Cb7N2bGB.js", CONTENT_ES_CB7N2BGB_JS_GZ, sizeof(CONTENT_ES_CB7N2BGB_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_ES_CB7N2BGB_JS_GZ_ETAG, "gzip" },
-  { "/assets/fr-C9d9iLjT.js", CONTENT_FR_C9D9ILJT_JS_GZ, sizeof(CONTENT_FR_C9D9ILJT_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_FR_C9D9ILJT_JS_GZ_ETAG, "gzip" },
-  { "/assets/hu-DfGlbnI9.js", CONTENT_HU_DFGLBNI9_JS_GZ, sizeof(CONTENT_HU_DFGLBNI9_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_HU_DFGLBNI9_JS_GZ_ETAG, "gzip" },
-  { "/assets/index-BWjJhAwI.js", CONTENT_INDEX_BWJJHAWI_JS_GZ, sizeof(CONTENT_INDEX_BWJJHAWI_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_INDEX_BWJJHAWI_JS_GZ_ETAG, "gzip" },
+  { "/assets/en-C53Sl8aZ.js", CONTENT_EN_C53SL8AZ_JS_GZ, sizeof(CONTENT_EN_C53SL8AZ_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_EN_C53SL8AZ_JS_GZ_ETAG, "gzip" },
+  { "/assets/es-BGl7jrnF.js", CONTENT_ES_BGL7JRNF_JS_GZ, sizeof(CONTENT_ES_BGL7JRNF_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_ES_BGL7JRNF_JS_GZ_ETAG, "gzip" },
+  { "/assets/fr-DGpFM0gA.js", CONTENT_FR_DGPFM0GA_JS_GZ, sizeof(CONTENT_FR_DGPFM0GA_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_FR_DGPFM0GA_JS_GZ_ETAG, "gzip" },
+  { "/assets/hu-BibrDjEC.js", CONTENT_HU_BIBRDJEC_JS_GZ, sizeof(CONTENT_HU_BIBRDJEC_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_HU_BIBRDJEC_JS_GZ_ETAG, "gzip" },
   { "/assets/index-BqCseU_F.css", CONTENT_INDEX_BQCSEU_F_CSS_GZ, sizeof(CONTENT_INDEX_BQCSEU_F_CSS_GZ) - 1, _CONTENT_TYPE_CSS, CONTENT_INDEX_BQCSEU_F_CSS_GZ_ETAG, "gzip" },
+  { "/assets/index-CLKRS0Hq.js", CONTENT_INDEX_CLKRS0HQ_JS_GZ, sizeof(CONTENT_INDEX_CLKRS0HQ_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_INDEX_CLKRS0HQ_JS_GZ_ETAG, "gzip" },
   { "/assets/rolldown-runtime-WkwZ5CU-.js", CONTENT_ROLLDOWN_RUNTIME_WKWZ5CU__JS_GZ, sizeof(CONTENT_ROLLDOWN_RUNTIME_WKWZ5CU__JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_ROLLDOWN_RUNTIME_WKWZ5CU__JS_GZ_ETAG, "gzip" },
   { "/assets/vendor-fPZvbOuC.js", CONTENT_VENDOR_FPZVBOUC_JS_GZ, sizeof(CONTENT_VENDOR_FPZVBOUC_JS_GZ) - 1, _CONTENT_TYPE_JS, CONTENT_VENDOR_FPZVBOUC_JS_GZ_ETAG, "gzip" },
   { "/favicon.ico", CONTENT_FAVICON_ICO, sizeof(CONTENT_FAVICON_ICO) - 1, _CONTENT_TYPE_ICO, CONTENT_FAVICON_ICO_ETAG, NULL },
