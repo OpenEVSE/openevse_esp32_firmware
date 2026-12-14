@@ -437,7 +437,7 @@ jobs:
       # still in the job summary above for a fork PR's author to read.
       # Also skipped when a newer commit has superseded this run (see above).
       if: github.event.pull_request.head.repo.full_name == github.repository && steps.head_check.outputs.current == 'true'
-      uses: marocchino/sticky-pull-request-comment@v3
+      uses: marocchino/sticky-pull-request-comment@v4
       with:
         header: flash-size-report
         path: flash-size-report.md
