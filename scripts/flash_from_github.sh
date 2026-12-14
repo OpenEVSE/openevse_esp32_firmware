@@ -251,8 +251,11 @@ fetch_pr_artifact() {
   gh run download "$run_id" -R "$repo" -n "${env}.bin" -D "$workdir" \
     || die "no '${env}.bin' artifact on run $run_id -- check --env"
 
-  fw_bin="$workdir/firmware.bin"
-  [ -f "$fw_bin" ] || die "run $run_id's '${env}.bin' artifact has no firmware.bin"
+  # The image is named after its build (<env>.bin); runs from before that
+  # change call it firmware.bin.
+  fw_bin="$workdir/${env}.bin"
+  [ -f "$fw_bin" ] || fw_bin="$workdir/firmware.bin"
+  [ -f "$fw_bin" ] || die "run $run_id's '${env}.bin' artifact has no ${env}.bin or firmware.bin"
   [ -f "$workdir/bootloader.bin" ] && bootloader_bin="$workdir/bootloader.bin"
   [ -f "$workdir/partitions.bin" ] && partitions_bin="$workdir/partitions.bin"
 }
@@ -286,7 +289,11 @@ fetch_bootloader_partitions_for_ref() {
 
   bootloader_bin="$bp_dir/bootloader.bin"
   partitions_bin="$bp_dir/partitions.bin"
-  [ -f "$bp_dir/firmware.bin" ] && fw_bin="$bp_dir/firmware.bin"
+  if [ -f "$bp_dir/${env}.bin" ]; then
+    fw_bin="$bp_dir/${env}.bin"
+  elif [ -f "$bp_dir/firmware.bin" ]; then
+    fw_bin="$bp_dir/firmware.bin"
+  fi
 }
 
 if [ -n "$pr" ]; then
