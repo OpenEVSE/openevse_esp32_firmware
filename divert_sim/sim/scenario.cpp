@@ -111,8 +111,9 @@ bool Scenario::loadFromFile(const std::string &path)
     }
   }
   // If group section exists with max_current > 0, treat as enabled unless
-  // explicitly set to false.
-  if (!grp.isNull() && group.max_current > 0.0 && grp["enabled"].isNull()) {
+  // "enabled" is given as a boolean. An absent key, an explicit null, or any
+  // other non-boolean value all fall back to this default.
+  if (!grp.isNull() && group.max_current > 0.0 && !grp["enabled"].is<bool>()) {
     group.enabled = true;
   }
 
