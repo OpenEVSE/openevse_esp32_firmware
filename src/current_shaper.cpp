@@ -114,12 +114,21 @@ unsigned long CurrentShaperTask::loop(MicroTasks::WakeReason reason) {
 				}
 
 				bool claimed = false;
-				if (_evse->getState(EvseClient_OpenEVSE_Shaper) != EvseState::Disabled)
+				props.setState(EvseState::Disabled);
+				// While a load sharing limit is active, the pause keeps its cap, as
+				// the claim above and the disabled-shaper branch below do.
+				if (_loadshare_limit_active) {
+					props.setMaxCurrent(floor(_loadshare_max_cur));
+				}
+				if (_evse->getState(EvseClient_OpenEVSE_Shaper) != EvseState::Disabled ||
+					(_loadshare_limit_active &&
+					 _evse->getMaxCurrent(EvseClient_OpenEVSE_Shaper) != props.getMaxCurrent()))
 				{
-					props.setState(EvseState::Disabled);
 					// Stale-data failsafe: overridable by Manual only when the shaper
-					// runs purely from a timer window, as above.
-					int failsafe_priority = (_timer_controlled && !config_current_shaper_enabled())
+					// runs purely from a timer window, as above. A load sharing limit
+					// stays at Safety, so a Manual claim cannot lift its cap.
+					int failsafe_priority = _loadshare_limit_active ? EvseManager_Priority_Safety
+					               : (_timer_controlled && !config_current_shaper_enabled())
 					               ? EvseManager_Priority_TimerFeature : EvseManager_Priority_Limit;
 					_evse->claim(EvseClient_OpenEVSE_Shaper, failsafe_priority, props);
 					claimed = true;
