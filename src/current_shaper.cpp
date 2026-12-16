@@ -120,9 +120,10 @@ unsigned long CurrentShaperTask::loop(MicroTasks::WakeReason reason) {
 				if (_loadshare_limit_active) {
 					props.setMaxCurrent(floor(_loadshare_max_cur));
 				}
+				// Re-claim when the cap appears or goes away too, so the priority
+				// follows load sharing in both directions.
 				if (_evse->getState(EvseClient_OpenEVSE_Shaper) != EvseState::Disabled ||
-					(_loadshare_limit_active &&
-					 _evse->getMaxCurrent(EvseClient_OpenEVSE_Shaper) != props.getMaxCurrent()))
+					_evse->getMaxCurrent(EvseClient_OpenEVSE_Shaper) != props.getMaxCurrent())
 				{
 					// Stale-data failsafe: overridable by Manual only when the shaper
 					// runs purely from a timer window, as above. A load sharing limit
