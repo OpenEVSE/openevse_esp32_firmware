@@ -52,7 +52,11 @@ unsigned long CurrentShaperTask::loop(MicroTasks::WakeReason reason) {
 
 	if (_enabled) {
 			EvseProperties props;
-			if (_changed) {
+			// Only live power refreshes the failsafe clock (setLivePwr). Solar
+			// samples and load sharing limits also set _changed, so check for stale
+			// data first, or they keep the failsafe from ever firing.
+			bool stale = !_updated || millis() - _timer > current_shaper_data_maxinterval * 1000;
+			if (_changed && !stale) {
 				double effective_max_cur = _max_cur;
 				if (_loadshare_limit_active && _loadshare_max_cur < effective_max_cur) {
 					effective_max_cur = _loadshare_max_cur;
@@ -72,7 +76,6 @@ unsigned long CurrentShaperTask::loop(MicroTasks::WakeReason reason) {
 					_pause_timer = 0;
 					props.setState(EvseState::None);
 				}
-				_timer = millis();
 				_changed = false;
 				// claim only if we have change
 				if (_evse->getState(EvseClient_OpenEVSE_Shaper) != props.getState() ||
@@ -96,7 +99,7 @@ unsigned long CurrentShaperTask::loop(MicroTasks::WakeReason reason) {
 				// Assistant) and as a frozen readout in the web UI.
 				publishShaperEvent();
 			}
-			else if ( !_updated || millis() - _timer > current_shaper_data_maxinterval * 1000 )
+			else if (stale)
 			{
 				//available power has not been updated since EVSE_SHAPER_FAILSAFE_TIME, pause charge
 				DBUGF("shaper_live_pwr has not been updated in time, pausing charge");
@@ -191,6 +194,8 @@ void CurrentShaperTask::setMaxPwr(int max_pwr) {
 
 void CurrentShaperTask::setLivePwr(int live_pwr) {
 	_live_pwr = live_pwr;
+	_updated = true;
+	_timer = millis();
 	shapeCurrent();
 }
 
@@ -221,7 +226,6 @@ void CurrentShaperTask::setTimerEnabled(bool active) {
 }
 
 void CurrentShaperTask::shapeCurrent() {
-	_updated = true;
 	// adding self produced energy to total
 	int max_pwr = _max_pwr;
 

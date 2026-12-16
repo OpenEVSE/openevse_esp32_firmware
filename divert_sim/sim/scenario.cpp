@@ -239,6 +239,10 @@ bool Scenario::loadFromFile(const std::string &path)
           e.set_samples = true;
           e.samples = ej["samples"].as<bool>();
         }
+        if (!ej["live_pwr_samples"].isNull()) {
+          e.set_live_pwr_samples = true;
+          e.live_pwr_samples = ej["live_pwr_samples"].as<bool>();
+        }
         p.events.push_back(e);
       }
     }

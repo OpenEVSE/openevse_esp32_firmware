@@ -36,6 +36,11 @@ struct PeerEvent
   // {"samples": false} stops delivering solar/grid readings until {"samples": true}.
   bool set_samples = false;
   bool samples = true;
+
+  // {"live_pwr_samples": false} stops delivering live_pwr readings to the
+  // shaper until {"live_pwr_samples": true}.
+  bool set_live_pwr_samples = false;
+  bool live_pwr_samples = true;
 };
 
 struct PeerScenario
