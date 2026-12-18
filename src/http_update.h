@@ -48,4 +48,13 @@ bool http_update_start(const String &source, size_t total);
 bool http_update_write(uint8_t *data, size_t len);
 bool http_update_end(bool evenIfRemaining = true);
 
+// Shared with flash_migrate.cpp, which runs its own downloads from GitHub and
+// needs the same protection as an online update (see http_update.cpp).
+class MongooseHttpClientRequest;
+// Take loopTask off the task watchdog for a TLS handshake, and put it back.
+void ota_wdt_suspend();
+void ota_wdt_resume();
+// Allocate a full TLS record buffer up front. Call right after send().
+void ota_prealloc_tls_buffer(MongooseHttpClientRequest *request);
+
 #endif // _HTTP_UPDATE_H
