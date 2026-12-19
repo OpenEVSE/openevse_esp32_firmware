@@ -9,6 +9,7 @@
 #include "web_server.h"
 #include "ota_signing.h"
 #include "ota_url_allow.h"
+#include "flash_migrate.h"
 #include <MongooseHttpClient.h>
 #include <Update.h>
 #ifndef EPOXY_DUINO
@@ -76,7 +77,9 @@ static void ota_activity()
 
 bool http_update_in_progress()
 {
-  return otaActive;
+  // A 16MB migration downloads the same way and needs the same heap, so
+  // services stand down for it too, and the two refuse to run at once.
+  return otaActive || flash_migrate_in_progress();
 }
 
 static void ota_finished()
@@ -122,7 +125,7 @@ static HttpUpdateRequestState *activeState = nullptr;
 static bool otaWdtSuspended = false;
 static unsigned long otaWdtSuspendedAt = 0;
 
-static void ota_wdt_suspend()
+void ota_wdt_suspend()
 {
   if(!otaWdtSuspended) {
     disableLoopWDT();
@@ -131,7 +134,7 @@ static void ota_wdt_suspend()
   }
 }
 
-static void ota_wdt_resume()
+void ota_wdt_resume()
 {
   if(otaWdtSuspended) {
     enableLoopWDT();
@@ -153,7 +156,7 @@ static void ota_wdt_resume()
 // rounds up to the 512 B alignment, giving 16896.
 #define HTTP_UPDATE_TLS_RECV_BUF (5 + 16 * 1024 + 256)
 
-static void preallocTlsRecvBuffer(MongooseHttpClientRequest *request)
+void ota_prealloc_tls_buffer(MongooseHttpClientRequest *request)
 {
   // send() has just created the connection with mg_http_connect(); the request
   // holds it. Do not take the head of the manager's list instead: the first
@@ -440,7 +443,7 @@ bool http_update_from_url(String url,
     activeRequest = request;
     activeState = state;
     if(url.startsWith("https://") && !expectRedirect) {
-      preallocTlsRecvBuffer(request);
+      ota_prealloc_tls_buffer(request);
       update_reserve_take();
     }
     return true;

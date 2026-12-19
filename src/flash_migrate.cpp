@@ -53,6 +53,7 @@ const char *flash_migrate_partition_scheme()
 #if ENABLE_FLASH_MIGRATE
 
 #include "web_server.h"
+#include "http_update.h"
 #include <MongooseHttpClient.h>
 #include <ArduinoJson.h>
 #include <string.h>
@@ -95,7 +96,7 @@ static const uint32_t NEW_APP1_SIZE         = 0x640000;
 // Manifest scratch buffer reserved up front (heap unfragmented) so the JSON
 // download never reallocates mid-TLS-transfer.
 static const size_t MIGRATE_SCRATCH_CAP     = 4 * 1024;
-static const uint32_t MIGRATE_STALL_MS      = 25000;      // no-progress timeout
+static const uint32_t MIGRATE_STALL_MS      = 60000;      // no-progress timeout; GitHub's TLS handshake alone takes ~19 s
 static const uint8_t MIGRATE_MAX_REDIRECTS  = 5;          // per file, like http_update
 
 enum {
@@ -213,6 +214,7 @@ static void migrate_fail(int err, const char *where)
 {
   DEBUG_PORT.printf("[migrate] FAILED at %s err=%d\n", where, err);
   DBUGF("[migrate] FAILED at %s err=%d", where, err);
+  ota_wdt_resume();
   mctx.active = false;
   mctx.state = ST_IDLE;
   mctx.streaming_app = false;
@@ -501,6 +503,11 @@ static void start_download(const String &url)
     return;
   }
 
+  // Mongoose 7 checks GitHub's certificate chain in software on loopTask, which
+  // outlasts the 5 s task watchdog (#1359). Off until the first response event;
+  // esp_ota_begin() below, which erases a whole slot, is covered as well.
+  ota_wdt_suspend();
+
   mctx.buf_len = 0; // manifest scratch reset
   mctx.dl_total = 0;
   mctx.dl_pos = 0;
@@ -556,10 +563,15 @@ static void start_download(const String &url)
   mctx.conn_open = true;
   mctx.awaiting_result = true;
   request->setMethod(HTTP_GET);
+  // Deliver the body chunk by chunk. Without this Mongoose 7 buffers the whole
+  // response in RAM first, and the 2 MB app image can never arrive.
+  request->setStreaming();
 
   request->onBody([gen](MongooseHttpClientResponse *response)
   {
     if(gen != mctx.conn_gen) return; // stale (aborted) connection
+    ota_wdt_resume();
+    if(mctx.failed) return; // write nothing more; the loop is about to abort
     int code = response->respCode();
     if(code == 200)
     {
@@ -585,6 +597,8 @@ static void start_download(const String &url)
   request->onResponse([gen](MongooseHttpClientResponse *response)
   {
     if(gen != mctx.conn_gen) return;
+    ota_wdt_resume();
+    if(mctx.failed) return;
     int code = response->respCode();
     if(301 == code || 302 == code)
     {
@@ -610,11 +624,24 @@ static void start_download(const String &url)
   request->onClose([gen]()
   {
     if(gen != mctx.conn_gen) return; // a newer request already superseded this
+    ota_wdt_resume();
     mctx.conn_open = false;
     current_req = NULL;
   });
 
-  request->send();
+  if(!request->send()) {
+    // No connection, so onClose never runs to free the request.
+    delete request;
+    current_req = NULL;
+    mctx.conn_open = false;
+    flag_fail(-13, "send");
+    return;
+  }
+  // Not on github.com itself: that hop only redirects to the asset CDN, and
+  // needs the heap for the redirect's response headers.
+  if(url.startsWith("https://") && !url.startsWith("https://github.com/")) {
+    ota_prealloc_tls_buffer(request);
+  }
 }
 
 // Main-loop pump. Drives the whole download/verify/commit sequence so that
@@ -761,7 +788,7 @@ bool flash_migrate_start_16mb(const String &manifest_url, bool dry_run)
   if(mctx.active) {
     return false;
   }
-  if(!flash_migrate_can_expand_16mb()) {
+  if(!flash_migrate_can_expand_16mb() || http_update_in_progress()) {
     return false;
   }
   // Reject a caller-supplied manifest up front so the HTTP request fails,
