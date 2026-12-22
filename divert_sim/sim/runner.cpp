@@ -264,6 +264,13 @@ int run(const std::string &scenario_path,
         }
       }
     }
+    if (!scenario.group.enabled) {
+      // As LoadSharingPeerPoller::loop() does on every poll while load
+      // sharing is off.
+      for (auto &p : peers) {
+        p->shaper().clearLoadSharingLimit();
+      }
+    }
 
     // 3. Advance the firmware task scheduler. Run several iterations so
     //    callbacks chained across multiple loops settle within one tick.

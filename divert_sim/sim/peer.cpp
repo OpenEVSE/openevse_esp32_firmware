@@ -71,7 +71,7 @@ void Peer::applyInputs(long t_sec)
     _divert.update_state();
   }
 
-  if (!_scenario.live_pwr.empty()) {
+  if (_live_pwr_samples && !_scenario.live_pwr.empty()) {
     last_live_pwr_w = _scenario.live_pwr.valueAt(t_sec);
     _shaper.setLivePwr((int) last_live_pwr_w);
   }
@@ -112,6 +112,7 @@ void Peer::applyEvents(long t_sec)
       }
     }
     if (e.set_samples) _divert_samples = e.samples;
+    if (e.set_live_pwr_samples) _live_pwr_samples = e.live_pwr_samples;
     _next_event_idx++;
   }
 }
