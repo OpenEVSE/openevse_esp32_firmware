@@ -111,7 +111,7 @@ jobs:
       # release job that needs them. Same shape as SIGN_ENABLED below.
       CRASH_ARCHIVE_ENABLED: ${{ secrets.CRASH_ELF_ROLE_ARN != '' && secrets.CRASH_BUCKET != '' && (vars.CRASH_AWS_REGION != '' || secrets.CRASH_AWS_REGION != '') }}
 
-      # Environments whose Arduino core (core-3.x / espressif32 8.0.0 / IDF5)
+      # Environments whose Arduino core (core-3.x / espressif32 9.0.0 / IDF 6.1)
       # provides the signed-update verifier. Signed OTA is only enforced on these;
       # add future core-3.x envs here. Older-core (4MB) envs cannot verify and are
       # left unsigned. The S3 envs (openevse_s3_lcd*) are core-3.x but stay out
@@ -132,7 +132,7 @@ jobs:
       # rest), so they never wait for a runner; community boards fill in after.
       matrix:
         env:
-          # core-3.x (espressif32 8.0.0 / IDF5) — ESP32-S3 (docs/hardware/esp32-s3-lcd.md)
+          # core-3.x (espressif32 9.0.0 / IDF 6.1) — ESP32-S3 (docs/hardware/esp32-s3-lcd.md)
           - openevse_s3_lcd
           - openevse_s3_lcd_dev
           # core-3.x — 16MB+ boards
