@@ -363,8 +363,12 @@ void NetManagerTask::wifiOnStationModeDisconnected(const WiFiEventStationModeDis
     // any duplicate disconnect events queued behind this one (from the reconnection
     // process or from WiFi.disconnect()) don't each trigger their own wifiStart.
     _state = NetState::StationClientConnecting;
-    // Full radio reset for a clean reconnection from a previously connected state.
-    WiFi.disconnect(true);
+    // Drop the old association but leave the radio running. WiFi.disconnect(true)
+    // also calls esp_wifi_stop(), which blocks the caller (this is loopTask) until
+    // the WiFi task has shut down, and has been seen to outlast the task watchdog.
+    // wifiStart() -> WiFi.begin() reconnects from here, as it already does for
+    // the lost-IP and missed-disconnect paths.
+    WiFi.disconnect(false);
     wifiStart();
   }
   // For StationClientConnecting / AccessPointConnecting: manageState() is already
