@@ -43,7 +43,9 @@ python3 -m pip install --quiet --upgrade "platformio==6.1.19"
 git submodule update --init --recursive
 
 if [ -d gui-nightshift ]; then
-  (cd gui-nightshift && npm install)
+  # `npm ci`, not `npm install`: it never rewrites package-lock.json, so the
+  # submodule stays clean.
+  (cd gui-nightshift && npm ci)
 fi
 
 if [ -f divert_sim/requirements.txt ]; then
