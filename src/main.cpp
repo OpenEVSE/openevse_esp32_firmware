@@ -141,11 +141,15 @@ static const char *lvgl_capture_dir = nullptr;
 #endif
 #endif
 
-#if defined(ESP32) && defined(ENABLE_FLASH_MIGRATE)
+#if defined(ESP32) && (defined(ENABLE_FLASH_MIGRATE) || defined(CONFIG_IDF_TARGET_ESP32S3))
 // The flash-repartition migration writes to flash from deep inside the mongoose
 // + mbedTLS receive path (loop -> Mongoose.poll -> SSL_read -> onBody ->
 // esp_flash_write). That call chain overflows the default 8KB Arduino loop-task
 // stack and panics mid-stream, so give the loop task more headroom.
+//
+// Generating a self-signed certificate runs mbedTLS's ECDSA signing on the same
+// task, under the web server's request handler, and overflows 8KB on the S3
+// (crash service #42, #43).
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #endif
 
