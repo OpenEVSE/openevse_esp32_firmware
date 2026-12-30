@@ -29,9 +29,6 @@
 #define CONFIG_PUSH_AUTH_BACKOFF_MS   30000UL
 #define CONFIG_PUSH_RETRY_BACKOFF_MS  5000UL
 
-// Global HTTP client for all peer HTTP requests
-static MongooseHttpClient httpClient;
-
 // Global instance
 LoadSharingPeerPoller loadSharingPeerPoller;
 
@@ -449,7 +446,7 @@ void LoadSharingPeerPoller::sendHttpBootstrap(const String& host, PeerConnection
   DBUGF("LoadSharingPeerPoller: [%s] Starting HTTP GET %s", host.c_str(), url.c_str());
 
   // Initiate async GET request with callbacks
-  conn.httpRequest = httpClient.beginRequest(url.c_str());
+  conn.httpRequest = loadSharingBeginPeerRequest(url);
   conn.httpRequest->setMethod(HTTP_GET);
   if (!authorization.isEmpty()) {
     conn.httpRequest->addHeader("Authorization", authorization.c_str());
@@ -560,7 +557,7 @@ void LoadSharingPeerPoller::connectWebSocket(const String& host, PeerConnection&
                                              const String& authorization) {
   // Allocate WebSocket client if needed
   if (conn.wsClient == nullptr) {
-    conn.wsClient = new MongooseWebSocketClient();
+    conn.wsClient = new LoadSharingWebSocketClient();
   }
 
   // Configure WebSocket client
@@ -608,6 +605,10 @@ void LoadSharingPeerPoller::connectWebSocket(const String& host, PeerConnection&
   String wsUrl = getPeerWsUrl(host);
 
   DBUGF("LoadSharingPeerPoller: [%s] Connecting to WebSocket %s", host.c_str(), wsUrl.c_str());
+
+  if (loadSharingPreparePeerTls(wsUrl)) {
+    conn.wsClient->setInsecure();
+  }
 
   // Initiate WebSocket connection (need to pass c_str() instead of String)
   if (authorization.isEmpty()) {
@@ -923,7 +924,7 @@ void LoadSharingPeerPoller::pushConfigToPeer(const String& host, PeerConnection&
   loadSharingAuthorisePeerRequest(baseUrl, "POST", "/config", body,
                                   [this, host, baseUrl, body, seq, finish](const String& authorization) {
     String url = baseUrl + "/config";
-    MongooseHttpClientRequest* req = httpClient.beginRequest(url.c_str());
+    MongooseHttpClientRequest* req = loadSharingBeginPeerRequest(url);
     req->setMethod(HTTP_POST);
     req->setContentType("application/json");
     req->setContent(body.c_str());
@@ -988,7 +989,7 @@ void LoadSharingPeerPoller::sendPeerConfigFetch(const String& host, const String
                                                 const String& authorization) {
   String url = baseUrl + "/config";
 
-  MongooseHttpClientRequest* req = httpClient.beginRequest(url.c_str());
+  MongooseHttpClientRequest* req = loadSharingBeginPeerRequest(url);
   req->setMethod(HTTP_GET);
   if (!authorization.isEmpty()) {
     req->addHeader("Authorization", authorization.c_str());
@@ -1114,7 +1115,7 @@ void LoadSharingPeerPoller::pushConfigResetToPeer(const String& host) {
   loadSharingAuthorisePeerRequest(baseUrl, "POST", "/config", body,
                                   [host, baseUrl, body](const String& authorization) {
     String url = baseUrl + "/config";
-    MongooseHttpClientRequest* req = httpClient.beginRequest(url.c_str());
+    MongooseHttpClientRequest* req = loadSharingBeginPeerRequest(url);
     req->setMethod(HTTP_POST);
     req->setContentType("application/json");
     req->setContent(body.c_str());

@@ -3,6 +3,8 @@
 
 #include <Arduino.h>
 #include <functional>
+#include <MongooseHttpClient.h>
+#include <MongooseWebSocketClient.h>
 
 // Receives the Authorization value for the request, or "" to send it unsigned.
 typedef std::function<void(const String &authorization)> LoadSharingPeerAuthHandler;
@@ -27,5 +29,45 @@ typedef std::function<void(const String &authorization)> LoadSharingPeerAuthHand
  */
 void loadSharingAuthorisePeerRequest(const String &baseUrl, const char *method, const char *path,
                                      const String &body, LoadSharingPeerAuthHandler ready);
+
+/**
+ * @brief Get ready for a TLS connection to a peer, if the url needs one.
+ *
+ * Chargers sign their own certificates, so verifying one always fails. An
+ * HTTPS-only peer is accepted anyway where there is PSRAM to hold the TLS
+ * sessions. That encrypts the traffic but does not prove who answered; the
+ * group key authenticates requests, as it does over plain HTTP.
+ *
+ * @return true if the peer's certificate should be accepted unverified
+ */
+bool loadSharingPreparePeerTls(const String &url);
+
+/**
+ * @brief Begin a request to a peer, accepting its certificate where the above allows.
+ * Used and disposed of like the result of MongooseHttpClient::beginRequest().
+ */
+MongooseHttpClientRequest *loadSharingBeginPeerRequest(const String &url);
+
+/**
+ * @brief Whether the connection now starting TLS is one that skips verification.
+ *
+ * Mongoose checks a peer against the CA bundle whenever it is given one, even
+ * when told to skip verification, and ArduinoMongoose always gives it one. The
+ * root CA callback in main.cpp asks this and withholds the bundle.
+ */
+bool loadSharingPeerTlsStarting();
+
+/** A WebSocket client that can accept a peer's self-signed certificate. */
+class LoadSharingWebSocketClient : public MongooseWebSocketClient
+{
+  public:
+    void setInsecure() { _insecure = true; }
+
+  protected:
+    void onConnect(mg_connection *nc) override;
+
+  private:
+    bool _insecure = false;
+};
 
 #endif // LOADSHARING_PEER_CLIENT_H
