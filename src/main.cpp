@@ -86,6 +86,7 @@
 #include "evse_man.h"
 #include "scheduler.h"
 #include "loadsharing_discovery_task.h"
+#include "loadsharing_peer_client.h"
 #include "loadsharing_peer_poller.h"
 #include "loadsharing_types.h"
 #ifndef ENABLE_TSDB
@@ -313,7 +314,7 @@ void setup()
   // Initialise Mongoose networking library
   Mongoose.begin();
   Mongoose.setRootCaCallback([]() -> const char *{
-    return certs.getRootCa();
+    return loadSharingPeerTlsStarting() ? "" : certs.getRootCa();
   });
   DBUGF("After Mongoose.begin: %d", ESPAL.getFreeHeap());
 

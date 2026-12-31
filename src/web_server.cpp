@@ -77,6 +77,9 @@ static bool https_server_started = false;
 bool enableCors = false;
 bool streamDebug = false;
 static WebServerListenerState web_server_listener = {false, false, 0};
+// Port of the HTTP listener that serves the API, 0 if there is none. Kept from
+// startup: www_http_port can be reconfigured while the old listener runs.
+static uint16_t web_server_plain_port = 0;
 
 // Event timeouts
 static unsigned long wifiRestartTime = 0;
@@ -2836,6 +2839,7 @@ void web_server_setup()
   http_server_started = false;
   https_server_started = false;
   web_server_listener = {false, false, 0};
+  web_server_plain_port = 0;
 
   const char *cert = NULL;
   const char *key = NULL;
@@ -2880,6 +2884,7 @@ void web_server_setup()
         registerWebServerRoutes(http_server, false);
         http_server.onNotFound(handleNotFound);
         http_server_started = true;
+        web_server_plain_port = (uint16_t)www_http_port;
       } else {
         DEBUG.printf("HTTP server failed on port %u\n", (unsigned)www_http_port);
       }
@@ -2934,6 +2939,12 @@ bool web_server_is_https()
 uint16_t web_server_port()
 {
   return web_server_listener.port;
+}
+
+/** Return the port serving the API over plain HTTP, or zero if none does (a redirect does not count). */
+uint16_t web_server_http_port()
+{
+  return web_server_plain_port;
 }
 
 void

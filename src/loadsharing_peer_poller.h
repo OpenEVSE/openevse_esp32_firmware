@@ -11,7 +11,7 @@
 
 #include <MicroTasks.h>
 #include <MicroTasksTask.h>
-#include <MongooseWebSocketClient.h>
+#include "loadsharing_peer_client.h"
 #include <MongooseHttpClient.h>
 #include <map>
 #include <vector>
@@ -38,7 +38,7 @@ enum class PeerConnectionState {
 struct PeerConnection {
   String host;                        // Hostname or IP address
   PeerConnectionState state;          // Current connection state
-  MongooseWebSocketClient* wsClient;  // WebSocket client instance (nullptr if not allocated)
+  LoadSharingWebSocketClient* wsClient;  // WebSocket client instance (nullptr if not allocated)
   MongooseHttpClientRequest* httpRequest;  // HTTP request for bootstrap (nullptr if not in progress)
   LoadSharingPeerStatus statusCache;  // Latest received status
   unsigned long lastConnectedTime;    // millis() when last successfully connected
@@ -245,20 +245,6 @@ private:
   void sendPeerConfigFetch(const String& host, const String& baseUrl, const String& authorization);
 
   /**
-   * @brief Resolve the base URL used to reach a peer.
-   *
-   * Prefers the peer's discovered url (which uses a resolved IP or reachable
-   * hostname), falling back to http://<host> for manually-added peers that
-   * have no discovered url yet. The connection map is still keyed by host; only
-   * the actual request target differs, so a peer can display its friendly mDNS
-   * hostname while being reached via its resolved address.
-   *
-   * @param host Peer connection key (host)
-   * @return Base URL without trailing slash, e.g. "http://172.16.3.84:8001"
-   */
-  String getPeerBaseUrl(const String& host);
-
-  /**
    * @brief Resolve the WebSocket URL for a peer (ws(s)://<base>/ws).
    *
    * @param host Peer connection key (host)
@@ -349,6 +335,20 @@ private:
   void sendAllocationToPeer(const String& host, PeerConnection& conn, const LoadSharingAllocation& alloc);
 
 public:
+  /**
+   * @brief Resolve the base URL used to reach a peer.
+   *
+   * Prefers the peer's discovered url (which uses a resolved IP or reachable
+   * hostname), falling back to http://<host> for manually-added peers that
+   * have no discovered url yet. The connection map is still keyed by host; only
+   * the actual request target differs, so a peer can display its friendly mDNS
+   * hostname while being reached via its resolved address.
+   *
+   * @param host Peer connection key (host)
+   * @return Base URL without trailing slash, e.g. "http://172.16.3.84:8001"
+   */
+  String getPeerBaseUrl(const String& host);
+
   LoadSharingPeerPoller();
   virtual ~LoadSharingPeerPoller();
 

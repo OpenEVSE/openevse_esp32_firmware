@@ -43,11 +43,26 @@ A peer showing **Group key mismatch** was reached, but it refused the connection
 Check that its key matches and that it runs firmware with this feature.
 
 The key lets stations coordinate charging. It cannot change a station's web
-password or other settings. Traffic between stations is authenticated but not
-encrypted, so keep them on a network you trust.
+password or other settings. Traffic between stations is authenticated but
+normally not encrypted, so keep them on a network you trust.
 
 To change the key, set the new value on every station, then restart them so
 existing connections pick it up.
+
+## Stations using HTTPS
+
+You can turn on HTTPS on any station. Leave HTTP on as well if you can: stations
+talk to each other over HTTP whenever it is available.
+
+If a member has HTTP turned off, the controller connects to it over HTTPS. For
+that:
+
+- the controller must be a board with PSRAM, such as the ESP32-S3 LCD model;
+- the member must be found by discovery, not only added by IP address; and
+- the controller's clock must be set.
+
+This encrypts the traffic, but the controller does not check the member's
+certificate, so still use a network you trust.
 
 ## Members
 

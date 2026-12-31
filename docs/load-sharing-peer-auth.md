@@ -55,10 +55,10 @@ key cannot. The foundation for it is only partly there.
 
 | Needed | State today |
 |---|---|
-| TLS on peer traffic | Peers default to `http://`, and `www_https_enabled` defaults to off |
+| TLS on peer traffic | Peers use `http://` whenever it is on; HTTPS-only peers are reached over TLS by controllers with PSRAM |
 | Server verifying client certificates | Mongoose's built-in TLS supports it (`is_twoway`), but `MongooseSocket::onAccept()` passes no `ca`, so it is never requested |
 | Certificate identity reaching handlers | Not exposed to request handlers, so a route could not tell a peer from a browser |
-| Client trusting a peer's server certificate | Certificates are self-signed per device with no shared root, and clients verify by default |
+| Client trusting a peer's server certificate | Certificates are self-signed per device with no shared root, so controllers accept an HTTPS-only peer's unverified |
 | Client presenting a certificate | Supported by `MongooseSocket::setCertificate()` |
 | Issuing and distributing certificates | Missing. `self_signed_cert.cpp` makes one self-signed certificate, with no CA or signing flow |
 

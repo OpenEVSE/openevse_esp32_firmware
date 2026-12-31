@@ -53,6 +53,8 @@ extern bool web_server_is_running();
 extern bool web_server_is_https();
 /** Return the running primary listener port, or zero if startup failed. */
 extern uint16_t web_server_port();
+/** Return the port serving the API over plain HTTP, or zero if none does. */
+extern uint16_t web_server_http_port();
 
 extern void web_server_event(JsonDocument &event);
 
