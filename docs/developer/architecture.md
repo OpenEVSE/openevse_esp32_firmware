@@ -38,7 +38,8 @@ publishing.
 `NetManagerTask` starts ArduinoMongoose's `Mdns` listener after an interface is
 up. The same listener advertises `<hostname>.local`, `_http._tcp` and
 `_openevse._tcp`, resolves `.local` client destinations, and browses for peers.
-The OpenEVSE service retains its `type`, `version`, `id` and `ssl` TXT keys and
+The OpenEVSE service retains its `type`, `version`, `id` and `ssl` TXT keys (plus
+`http_port` when plain HTTP is served beside HTTPS) and
 the active HTTP/HTTPS port. Interface/reconnect and advertised configuration
 changes restart the listener and clear its address cache.
 

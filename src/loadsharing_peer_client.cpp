@@ -3,12 +3,82 @@
 #include <ArduinoJson.h>
 #include <MongooseHttpClient.h>
 #include <memory>
+#include <time.h>
 
 #include "app_config.h"
 #include "debug.h"
 #include "loadsharing_auth.h"
+#include "psram.h"
 
-static MongooseHttpClient nonceHttpClient;
+// Mongoose refuses a certificate from the future even when told not to verify
+// it, and only its own SNTP client sets the clock it compares with: until then
+// it is 1970. Lend it the system clock, which the RTC, the EVSE controller or a
+// manual set may have provided at a site with no internet.
+static void seedTlsClock()
+{
+  static const time_t CLOCK_SANE_EPOCH = 1700000000; // as in web_server.cpp
+  time_t now = time(nullptr);
+  if (mg_boot_timestamp_ms == 0 && now > CLOCK_SANE_EPOCH) {
+    mg_boot_timestamp_ms = (uint64_t)now * 1000 - mg_millis();
+  }
+}
+
+bool loadSharingPreparePeerTls(const String &url)
+{
+  if (!url.startsWith("https://") && !url.startsWith("wss://")) {
+    return false;
+  }
+#if !defined(EPOXY_DUINO)
+  if (!psram_available()) {
+    return false;
+  }
+#endif
+  seedTlsClock();
+  return true;
+}
+
+static bool peerTlsStarting = false;
+
+bool loadSharingPeerTlsStarting()
+{
+  return peerTlsStarting;
+}
+
+// An HTTP request that accepts a peer's self-signed certificate
+class InsecurePeerRequest : public MongooseHttpClientRequest
+{
+  public:
+    explicit InsecurePeerRequest(const char *url) : MongooseHttpClientRequest(url)
+    {
+      setInsecure();
+    }
+
+  protected:
+    void onConnect(mg_connection *nc) override
+    {
+      peerTlsStarting = true;
+      MongooseHttpClientRequest::onConnect(nc);
+      peerTlsStarting = false;
+    }
+};
+
+void LoadSharingWebSocketClient::onConnect(mg_connection *nc)
+{
+  if (_insecure) {
+    setRejectUnauthorized(false);
+  }
+  peerTlsStarting = _insecure;
+  MongooseWebSocketClient::onConnect(nc);
+  peerTlsStarting = false;
+}
+
+MongooseHttpClientRequest *loadSharingBeginPeerRequest(const String &url)
+{
+  if (loadSharingPreparePeerTls(url)) {
+    return new InsecurePeerRequest(url.c_str());
+  }
+  return new MongooseHttpClientRequest(url.c_str());
+}
 
 void loadSharingAuthorisePeerRequest(const String &baseUrl, const char *method, const char *path,
                                      const String &body, LoadSharingPeerAuthHandler ready)
@@ -30,7 +100,7 @@ void loadSharingAuthorisePeerRequest(const String &baseUrl, const char *method, 
   };
 
   String url = baseUrl + "/loadsharing/nonce";
-  MongooseHttpClientRequest *req = nonceHttpClient.beginRequest(url.c_str());
+  MongooseHttpClientRequest *req = loadSharingBeginPeerRequest(url);
   req->setMethod(HTTP_GET);
 
   String signedMethod(method);

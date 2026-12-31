@@ -87,7 +87,14 @@ flowchart LR
 
 Each device advertises `_openevse._tcp` (service `openevse` / `tcp`) on its own
 web server port — `www_https_port` when HTTPS is configured, otherwise
-`www_http_port` — with TXT records `type`, `version`, `id` and `ssl`.
+`www_http_port` — with TXT records `type`, `version`, `id` and `ssl`. A device
+serving both also names its plain HTTP port in `http_port`.
+
+The controller uses `http_port` when it is there: requests are signed with the
+group key either way, and TLS costs heap per peer. If a peer is HTTPS-only, a
+controller with PSRAM connects over TLS and accepts its self-signed certificate
+unverified. A controller without PSRAM still verifies it, so it cannot use such
+a peer.
 
 The controller periodically queries for peers and builds a candidate list
 (hostname, IP, firmware version, device id). Peers can also be added by
