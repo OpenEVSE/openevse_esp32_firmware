@@ -36,3 +36,14 @@ TEST_CASE("mqtt_reconnect_due: millis() wrap at ~49.7 days") {
   CHECK_FALSE(mqtt_reconnect_due(false, last, 500, INTERVAL));  // 4596 ms elapsed
   CHECK(mqtt_reconnect_due(false, last, 904, INTERVAL));        // 5000 ms elapsed
 }
+
+TEST_CASE("mqtt_retry_interval: a quick failure keeps the minimum") {
+  CHECK(mqtt_retry_interval(0, 5000, 60000) == 5000);
+  CHECK(mqtt_retry_interval(1250, 5000, 60000) == 5000);
+}
+
+TEST_CASE("mqtt_retry_interval: a slow attempt backs off, up to the maximum") {
+  CHECK(mqtt_retry_interval(3000, 5000, 60000) == 12000);
+  CHECK(mqtt_retry_interval(19000, 5000, 60000) == 60000);
+  CHECK(mqtt_retry_interval(0xFFFFFFFFUL, 5000, 60000) == 60000);
+}
