@@ -77,12 +77,15 @@ inline bool ws_field_filter_wants(const std::string &filter, const char *key)
   if(n == 0) {
     return false;
   }
-  std::string needle;
-  needle.reserve(n + 2);
-  needle += ',';
-  needle.append(key, n);
-  needle += ',';
-  return filter.find(needle) != std::string::npos;
+  // Look for ",key," in place. This runs for every key of every event sent to
+  // a filtered client, so it must not allocate (crash service #41).
+  for(size_t pos = filter.find(','); pos != std::string::npos; pos = filter.find(',', pos + 1)) {
+    if(pos + n + 1 < filter.size() && filter[pos + n + 1] == ',' &&
+       0 == filter.compare(pos + 1, n, key, n)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 inline bool ws_field_filter_heartbeat_due(uint32_t now, uint32_t lastSent)

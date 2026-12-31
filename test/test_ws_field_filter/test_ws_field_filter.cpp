@@ -2,10 +2,26 @@
 // connects to /ws?fields=a,b,c is sent only those top-level status fields.
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
+#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 
 #include "ws_field_filter.h"
+
+// Count heap allocations, to check that matching a key makes none.
+static size_t allocations = 0;
+void *operator new(size_t size)
+{
+  allocations++;
+  void *p = malloc(size ? size : 1);
+  if(!p) {
+    throw std::bad_alloc();
+  }
+  return p;
+}
+void operator delete(void *p) noexcept { free(p); }
+void operator delete(void *p, size_t) noexcept { free(p); }
 
 static std::string parse(const char *spec)
 {
@@ -61,6 +77,20 @@ TEST_CASE("the stored list is bounded") {
   CHECK(f.size() <= WS_FIELD_FILTER_MAX);
   CHECK(ws_field_filter_wants(f, "field0"));
   CHECK_FALSE(ws_field_filter_wants(f, "field99"));
+}
+
+TEST_CASE("matching a key does not allocate") {
+  // Longer than std::string's inline buffer, so a copy of it would allocate.
+  std::string f = parse("amp,loadsharing_allocated_current,state");
+  size_t before = allocations;
+  bool wanted = ws_field_filter_wants(f, "loadsharing_allocated_current");
+  bool prefix = ws_field_filter_wants(f, "loadsharing_allocated_curren");
+  bool longer = ws_field_filter_wants(f, "loadsharing_allocated_current_x");
+  size_t after = allocations;
+  CHECK(wanted);
+  CHECK_FALSE(prefix);
+  CHECK_FALSE(longer);
+  CHECK(after == before);
 }
 
 TEST_CASE("a heartbeat is due once the stream has been quiet for the interval") {
