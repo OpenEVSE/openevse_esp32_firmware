@@ -110,7 +110,9 @@ unsigned long Mqtt::loop(MicroTasks::WakeReason reason) {
 
   // If a connection attempt has been in progress too long with no callback, reset and retry.
   // This handles the case where the TCP stack hangs without firing onError or onClose.
-  if (_connecting && (millis() - _connectStartTime) > (MQTT_CONNECT_TIMEOUT * 2)) {
+  unsigned long connectTimeout = MQTT_MQTTS == config_mqtt_protocol() ?
+    MQTT_TLS_CONNECT_TIMEOUT : MQTT_CONNECT_TIMEOUT * 2;
+  if (_connecting && (millis() - _connectStartTime) > connectTimeout) {
     DBUGLN("MQTT connection attempt timed out, will retry");
     _connecting = false;
     _lastMqttConnectAttempt = millis(); // next retry one interval from now
@@ -126,7 +128,7 @@ unsigned long Mqtt::loop(MicroTasks::WakeReason reason) {
   // Manage connection state
   if (net.isConnected() && config_mqtt_enabled() && !_mqttclient.connected() && !_connecting) {
     unsigned long now = millis();
-    if (mqtt_reconnect_due(_reconnectNow, _lastMqttConnectAttempt, now, MQTT_CONNECT_TIMEOUT)) {
+    if (mqtt_reconnect_due(_reconnectNow, _lastMqttConnectAttempt, now, _retryInterval)) {
       _reconnectNow = false;
       _lastMqttConnectAttempt = now;
       attemptConnection();
@@ -162,6 +164,7 @@ void Mqtt::attemptConnection() {
   }
   _connecting = true;
   _connectStartTime = millis();
+  _retryInterval = MQTT_CONNECT_TIMEOUT;
   _brokerIp[0] = '\0';   // clear stale DNS badge while new attempt is in flight
   DBUGF("MQTT attempting connection... (%s)\n", net.isConnected() ? "connected" : "not connected");
 
@@ -179,6 +182,7 @@ void Mqtt::attemptConnection() {
     DEBUG.println("WARNING: Certificate verification disabled");
   }
 
+  _mqttclient.setTlsHost(mqtt_server);
   _mqttclient.setCredentials(mqtt_user, mqtt_pass);
   _mqttclient.setLastWillAndTestimment(mqtt_announce_topic, _lastWill, true);
   _mqttclient.setRejectUnauthorized(config_mqtt_reject_unauthorized());
@@ -266,6 +270,14 @@ void Mqtt::onMqttConnect() {
 
 void Mqtt::onMqttDisconnect(int err, const char *reason) {
   DBUGLN("MQTT disconnected");
+  if (_connecting && MQTT_MQTTS == config_mqtt_protocol()) {
+    // Time the wait from the end of the attempt, not its start: the handshake
+    // alone can outlast the retry interval.
+    unsigned long now = millis();
+    _retryInterval = mqtt_retry_interval(now - _connectStartTime,
+      MQTT_CONNECT_TIMEOUT, MQTT_TLS_MAX_RETRY_INTERVAL);
+    _lastMqttConnectAttempt = now;
+  }
   _connecting = false;
 
   // Mongoose clears the peer address when a name does not resolve, so an empty

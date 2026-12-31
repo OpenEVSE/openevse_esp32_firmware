@@ -3,10 +3,10 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <MongooseMqttClient.h>
 #include <MicroTasks.h>
 
 #include "emonesp.h"
+#include "mqtt_tls_client.h"
 #include "app_config.h"
 #include "evse_man.h" // For EvseProperties, EvseClient_OpenEVSE_MQTT etc.
 #include "limit.h"    // For LimitProperties
@@ -25,16 +25,21 @@
 
 #define MQTT_LOOP_INTERVAL 50 // ms, replaces MQTT_LOOP define
 #define MQTT_CONNECT_TIMEOUT (5 * 1000) // ms
+// An mqtts attempt can spend ~19 s verifying the broker's certificate
+// (see loop_wdt.h), so it needs longer before it counts as hung.
+#define MQTT_TLS_CONNECT_TIMEOUT (45 * 1000) // ms
+#define MQTT_TLS_MAX_RETRY_INTERVAL (60 * 1000) // ms
 
 class Mqtt : public MicroTasks::Task {
   private:
-    MongooseMqttClient _mqttclient;
+    MqttTlsClient _mqttclient;
     EvseManager *_evse; // Pointer to EvseManager instance
 
     // MQTT connection state and timing
     // Elapsed-time based, so retries keep working across the millis() wrap
     // (see mqtt_reconnect.h, issue #1367).
     unsigned long _lastMqttConnectAttempt = 0; // millis() of the last attempt
+    unsigned long _retryInterval = MQTT_CONNECT_TIMEOUT; // wait before the next attempt
     bool _reconnectNow = true;                 // retry on the next loop pass
     unsigned long _mqttRestartTime = 0;
     bool _connecting = false;

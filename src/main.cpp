@@ -38,6 +38,7 @@
 #include "flash_migrate.h"
 #include "input.h"
 #include "log_budget.h"
+#include "loop_wdt.h"
 #include "emoncms.h"
 #include "mqtt.h"
 #include "divert.h"
@@ -394,7 +395,7 @@ void loop()
   Profile_Start(loop);
 
   Profile_Start(Mongoose);
-  Mongoose.poll(0);
+  loop_wdt_mongoose_poll();
   Profile_End(Mongoose, 10);
 
   // Follow HTTP OTA redirects only after Mongoose.poll() has destroyed the
