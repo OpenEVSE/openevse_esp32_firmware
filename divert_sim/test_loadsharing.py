@@ -361,8 +361,8 @@ def test_loadsharing_ev_limit_redistributes_within_one_cycle():
     assert_valid_allocations(result)
     redistributed = [
         row for row in result["_rows"][5:]
-        if row["evse-002_actual"] <= 15.0
-        and row["evse-001_allocated"] > 16.0
+        if row["evse-002_actual"] <= 10.0
+        and row["evse-001_allocated"] >= 20.0
     ]
     assert redistributed
 
@@ -408,3 +408,37 @@ def test_loadsharing_longrun_handoff_does_not_flap():
     assert result["evse-001"]["final_soc"] >= 99.0
     assert result["evse-002"]["soc_delta"] > 0
 
+
+def test_loadsharing_meter_error_does_not_starve_a_member():
+    """A station reading 0.5 A under its pilot next to one reading 0.9 A over
+    it used to be walked down to 6 A, with the other taking 34 A of 40 A."""
+    result = run_loadsharing_simulation(
+        "data/scenarios/loadsharing_meter_error.json",
+        "loadsharing_meter_error",
+    )
+    assert_physical_budget(result)
+    assert_valid_allocations(result)
+    for row in result["_rows"]:
+        if row["time"] >= 60:
+            assert row["evse-001_actual"] == approx(20.0)
+            assert row["evse-002_actual"] == approx(20.0)
+
+
+def test_loadsharing_member_yields_unused_current_and_reclaims_it():
+    result = run_loadsharing_simulation(
+        "data/scenarios/loadsharing_yield_and_reclaim.json",
+        "loadsharing_yield_and_reclaim",
+    )
+    assert_physical_budget(result)
+    assert_valid_allocations(result)
+    assert_no_period_two_flapping(result)
+    for row in result["_rows"]:
+        # EV 1 only wants 8 A: EV 2 gets the rest, less the headroom EV 1
+        # needs in order to ask for more.
+        if 60 <= row["time"] < 900:
+            assert row["evse-001_actual"] == approx(8.0)
+            assert row["evse-002_actual"] >= 29.0
+        # EV 1 then wants 28 A, and is back at its fair share within a minute.
+        if row["time"] >= 960:
+            assert row["evse-001_actual"] == approx(20.0)
+            assert row["evse-002_actual"] == approx(20.0)

@@ -65,6 +65,7 @@ public:
   {}
 
   // Accessors
+  // As reported on /status and /ws, i.e. scaled by AMPS_SCALE_FACTOR (mA)
   double getAmp() const { return _amp; }
   void setAmp(double value) { _amp = value; }
 

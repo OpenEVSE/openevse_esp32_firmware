@@ -64,7 +64,15 @@ safety limit.
 
 Charging vehicles share the available current. Connected vehicles that are
 not drawing current receive a minimum pilot offer so they can start; that
-offer does not consume the physical-current budget. Under scarcity, priority
+offer does not consume the physical-current budget.
+
+When an EV draws clearly less than its share, the other vehicles are offered
+the rest within about half a minute. It keeps 2 to 3 A of headroom, and if it
+starts using that, its share grows back. Differences of an amp or two between
+the current setting and the measured current are treated as ammeter error and
+do not change the split.
+
+Under scarcity, priority
 selects which vehicles receive their minimum and equal-priority peers rotate
 at the configured interval.
 

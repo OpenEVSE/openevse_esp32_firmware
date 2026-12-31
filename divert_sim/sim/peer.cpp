@@ -20,6 +20,7 @@ Peer::Peer(const PeerScenario &scenario, EventLog &eventLog) :
   _sim.max_current_hw = _scenario.max_current;
   _sim.battery_capacity_kwh = _scenario.battery_capacity_kwh;
   _sim.max_charge_rate_kw = _scenario.max_charge_rate_kw;
+  _sim.meter_offset_a = _scenario.meter_offset_a;
   _sim.soc = _scenario.initial_soc;
   _sim.request_current = _scenario.initial_request_current;
   _sim.aux_load_kw = _scenario.initial_aux_load_kw;

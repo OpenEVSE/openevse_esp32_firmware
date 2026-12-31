@@ -27,6 +27,12 @@ double SimEvse::actualCurrent() const
   return actual_w / voltage;
 }
 
+double SimEvse::measuredCurrent() const
+{
+  double actual = actualCurrent();
+  return actual > 0.0 ? std::max(0.0, actual + meter_offset_a) : 0.0;
+}
+
 void SimEvse::tick(double dt_seconds)
 {
   double amps = actualCurrent();

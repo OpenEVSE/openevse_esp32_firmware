@@ -1,5 +1,6 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
+#include <algorithm>
 #include <cmath>
 #include "loadsharing_algorithm.h"
 
@@ -160,12 +161,119 @@ TEST_CASE("scarcity rotation boundary survives millis rollover") {
   CHECK(after[1].getTargetCurrent() == doctest::Approx(6));
 }
 
-TEST_CASE("demand cap detects under-draw against pilot current") {
+// One allocation cycle for an EV that would draw `wants`, on a station whose
+// ammeter is wrong by `offset` amps and `gain`. Returns the new cap, limited to
+// `share` (what the allocator would give an uncapped member).
+static double cycle(LoadSharingDemandState& state, double offered, double wants,
+                    double share, double offset = 0, double gain = 1) {
+  double drawn = std::min(std::floor(offered), wants);
+  double cap = applyLoadSharingDemandCap(state, 40, drawn * gain + offset,
+                                         offered, 6, true, true);
+  return std::min(cap, share);
+}
+
+static double run(LoadSharingDemandState& state, int cycles, double offered,
+                  double wants, double share, double offset = 0, double gain = 1) {
+  for (int i = 0; i < cycles; i++) {
+    offered = cycle(state, offered, wants, share, offset, gain);
+  }
+  return offered;
+}
+
+TEST_CASE("ammeter error is not mistaken for unused current") {
+  for (double offset : {-1.4, -0.5, -0.3, 0.0, 0.9, 1.5}) {
+    CAPTURE(offset);
+    LoadSharingDemandState state;
+    CHECK(run(state, 200, 20, 40, 20, offset) == doctest::Approx(20));
+    CHECK_FALSE(state.active);
+  }
+  for (double gain : {0.92, 1.08}) {
+    CAPTURE(gain);
+    LoadSharingDemandState state;
+    CHECK(run(state, 200, 40, 40, 40, 0, gain) == doctest::Approx(40));
+  }
+}
+
+TEST_CASE("an error beyond the tolerance costs one cut, not a slide to the minimum") {
   LoadSharingDemandState state;
-  double capped = applyLoadSharingDemandCap(
-      state, 32, 15.6, 16, 16, 6, true, true);
-  CHECK(capped == doctest::Approx(15.6));
-  CHECK(state.active);
+  double settled = run(state, 10, 20, 40, 20, -4);
+  CHECK(settled >= 17);
+  CHECK(run(state, 500, settled, 40, 20, -4) == doctest::Approx(settled));
+}
+
+TEST_CASE("a cut is judged only after the EV has had time to follow it") {
+  // The EV still draws the old current in the cycle after a cut.
+  LoadSharingDemandState state;
+  double cap = applyLoadSharingDemandCap(state, 40, 16, 20, 6, true, true);
+  CHECK(cap == doctest::Approx(18));
+  applyLoadSharingDemandCap(state, 40, 16, cap, 6, true, true);
+  for (int i = 0; i < 100; i++) {
+    CHECK(applyLoadSharingDemandCap(state, 40, 14, cap, 6, true, true) ==
+          doctest::Approx(18));
+  }
+}
+
+TEST_CASE("two stations with opposite ammeter errors keep an equal split") {
+  LoadSharingDemandState low, high;
+  double a = 20, b = 20;
+  for (int i = 0; i < 200; i++) {
+    double cap_a = cycle(low, a, 40, 40, -0.5);
+    double cap_b = cycle(high, b, 40, 40, 0.9);
+    auto result = allocate({member("low", true, 0, 6, cap_a),
+                            member("high", true, 0, 6, cap_b)}, 40);
+    a = result[0].getTargetCurrent();
+    b = result[1].getTargetCurrent();
+  }
+  CHECK(a == doctest::Approx(20));
+  CHECK(b == doctest::Approx(20));
+}
+
+TEST_CASE("an EV limited below its offer releases the rest, keeping headroom") {
+  LoadSharingDemandState state;
+  double offered = run(state, 1, 20, 10, 20);
+  CHECK(offered == doctest::Approx(12));
+  CHECK(run(state, 200, offered, 10, 20) == doctest::Approx(12));
+}
+
+TEST_CASE("the cap follows a taper down") {
+  LoadSharingDemandState state;
+  double offered = 20;
+  for (double wants = 18; wants > 1; wants -= 0.1) {
+    offered = cycle(state, offered, wants, 20, -0.5);
+  }
+  CHECK(offered == doctest::Approx(6));
+}
+
+TEST_CASE("a capped EV that wants more climbs back to its full share") {
+  for (double offset : {-1.4, -0.5, 0.0, 0.9}) {
+    CAPTURE(offset);
+    LoadSharingDemandState state;
+    double offered = run(state, 20, 20, 3, 20, offset);
+    CHECK(offered == doctest::Approx(6));
+    CHECK(run(state, 20, offered, 40, 20, offset) == doctest::Approx(20));
+  }
+}
+
+TEST_CASE("noise on the measured current does not move the cap repeatedly") {
+  LoadSharingDemandState state;
+  double offered = run(state, 1, 20, 10, 20);
+  int changes = 0;
+  for (int i = 0; i < 200; i++) {
+    double next = cycle(state, offered, 10, 20, i % 2 ? 0.2 : -0.2);
+    changes += next != offered;
+    offered = next;
+  }
+  CHECK(changes <= 1);
+}
+
+TEST_CASE("a rising offer is given time to be taken up") {
+  LoadSharingDemandState state;
+  applyLoadSharingDemandCap(state, 40, 5.8, 6, 6, true, true);
+  for (int i = 0; i < 6; i++) {
+    CHECK(applyLoadSharingDemandCap(state, 40, 6, 20, 6, true, true) ==
+          doctest::Approx(40));
+  }
+  CHECK(applyLoadSharingDemandCap(state, 40, 6, 20, 6, true, true) < 20);
 }
 
 TEST_CASE("demand cap never falls below the minimum offerable pilot") {
@@ -173,110 +281,22 @@ TEST_CASE("demand cap never falls below the minimum offerable pilot") {
   // capped below min_current: offering < min forces the shaper to disable the
   // port, which resets the state and creates an enable/disable limit cycle.
   LoadSharingDemandState state;
-  double capped = applyLoadSharingDemandCap(
-      state, 32, 1.4, 16, 16, 6, true, true);
-  CHECK(capped == doctest::Approx(6.0));
+  CHECK(applyLoadSharingDemandCap(state, 32, 1.4, 16, 6, true, true) ==
+        doctest::Approx(6.0));
   CHECK(state.active);
 }
 
-TEST_CASE("demand cap stays sticky across pilot quantization cycles") {
+TEST_CASE("demand cap resets when member stops demanding or charging") {
   LoadSharingDemandState state;
-  applyLoadSharingDemandCap(state, 32, 15.6, 16, 16, 6, true, true);
-
-  for (int i = 0; i < 4; i++) {
-    double capped = applyLoadSharingDemandCap(
-        state, 32, 15.6, 15, 15, 6, true, true);
-    CHECK(capped == doctest::Approx(15.6));
-    CHECK(state.active);
-  }
-}
-
-TEST_CASE("demand cap converges downward when measured draw falls") {
-  LoadSharingDemandState state;
-  applyLoadSharingDemandCap(state, 32, 15.6, 16, 16, 6, true, true);
-  double capped = applyLoadSharingDemandCap(
-      state, 32, 10.0, 15.6, 15.6, 6, true, true);
-  CHECK(capped == doctest::Approx(10.0));
-}
-
-TEST_CASE("demand cap resets when member stops demanding") {
-  LoadSharingDemandState state;
-  applyLoadSharingDemandCap(state, 32, 15.6, 16, 16, 6, true, true);
-  double released = applyLoadSharingDemandCap(
-      state, 32, 15.6, 16, 16, 6, true, false);
-  CHECK(released == doctest::Approx(32));
+  applyLoadSharingDemandCap(state, 32, 10, 16, 6, true, true);
+  REQUIRE(state.active);
+  CHECK(applyLoadSharingDemandCap(state, 32, 10, 12, 6, true, false) ==
+        doctest::Approx(32));
   CHECK_FALSE(state.active);
-}
 
-TEST_CASE("demand cap resets on new charging session") {
-  LoadSharingDemandState state;
-  applyLoadSharingDemandCap(state, 32, 15.6, 16, 16, 6, true, true);
-  applyLoadSharingDemandCap(state, 32, 0, 0, 0, 6, false, true);
-  double fresh = applyLoadSharingDemandCap(
-      state, 32, 15.6, 16, 16, 6, true, true);
-  CHECK(fresh == doctest::Approx(15.6));
-}
-
-TEST_CASE("demand cap probes for recovery without perturbing allocation") {
-  LoadSharingDemandState state;
-  applyLoadSharingDemandCap(state, 32, 15.6, 16, 16, 6, true, true);
-
-  double capped = 0;
-  for (int i = 0; i < 4; i++) {
-    capped = applyLoadSharingDemandCap(
-        state, 32, 15.6, 15.6, 15.6, 6, true, true);
-    CHECK(capped == doctest::Approx(15.6));
-  }
-
-  double probed = applyLoadSharingDemandCap(
-      state, 32, 15.6, 15.6, 15.6, 6, true, true);
-  CHECK(probed == doctest::Approx(15.6));
-
-  double recovered = applyLoadSharingDemandCap(
-      state, 32, 16.2, 16.2, 15.6, 6, true, true);
-  CHECK(recovered == doctest::Approx(32));
+  applyLoadSharingDemandCap(state, 32, 10, 16, 6, true, true);
+  REQUIRE(state.active);
+  CHECK(applyLoadSharingDemandCap(state, 32, 0, 12, 6, false, true) ==
+        doctest::Approx(32));
   CHECK_FALSE(state.active);
-}
-
-TEST_CASE("demand cap releases when measured exceeds capped ceiling") {
-  LoadSharingDemandState state;
-  applyLoadSharingDemandCap(state, 32, 15.6, 16, 16, 6, true, true);
-  double released = applyLoadSharingDemandCap(
-      state, 32, 16.2, 16.2, 16, 6, true, true);
-  CHECK(released == doctest::Approx(32));
-  CHECK_FALSE(state.active);
-}
-
-TEST_CASE("sticky demand cap stabilizes integer pilot redistribution") {
-  LoadSharingDemandState limited;
-  LoadSharingDemandState peer;
-
-  limited.demand_cap = 15.6;
-  limited.active = true;
-
-  std::vector<double> limited_max;
-  std::vector<double> peer_alloc;
-
-  for (int cycle = 0; cycle < 8; cycle++) {
-    double offered_limited = cycle == 0 ? 16.0 : limited_max.back();
-    double offered_peer = cycle == 0 ? 16.0 : peer_alloc.back();
-
-    double effective_limited = applyLoadSharingDemandCap(
-        limited, 32, 15.6, 16, offered_limited, 6, true, true);
-    double effective_peer = applyLoadSharingDemandCap(
-        peer, 32, 16.0, 16, offered_peer, 6, true, true);
-
-    auto result = allocate(
-        {member("limited", true, 0, 6, effective_limited),
-         member("peer", true, 0, 6, effective_peer)},
-        32);
-    limited_max.push_back(effective_limited);
-    peer_alloc.push_back(result[1].getTargetCurrent());
-  }
-
-  CHECK(limited_max.back() == doctest::Approx(15.6));
-  CHECK(peer_alloc.back() == doctest::Approx(16.4).epsilon(0.2));
-  for (size_t i = 2; i < peer_alloc.size(); i++) {
-    CHECK(std::abs(peer_alloc[i] - peer_alloc[i - 1]) <= 0.5);
-  }
 }

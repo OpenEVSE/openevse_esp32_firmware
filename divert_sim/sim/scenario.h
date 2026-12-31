@@ -50,6 +50,9 @@ struct PeerScenario
   double battery_capacity_kwh = 75.0;
   double initial_soc = 50.0;
   double max_charge_rate_kw = 7.2;
+
+  // Ammeter calibration error: reported minus true current (amps)
+  double meter_offset_a = 0.0;
   bool initial_request_current = true;
   double initial_aux_load_kw = 0.0;
 

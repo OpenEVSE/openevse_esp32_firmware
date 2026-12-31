@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "id": "loadsharing_meter_error",
+    "title": "Load Sharing Ammeter Calibration Error",
+    "category": "loadsharing",
+    "profile": "default",
+    "description": [
+      "Two EVs that would each take the whole 40 A circuit, on stations whose ammeters are out of calibration.",
+      "Station 1 reads 0.5 A low and station 2 reads 0.9 A high. Reading below the pilot must not look like unused current: the split has to stay at 20 A each.",
+      "Group setup: 2 peers, 9,600 W shared supply, safety factor 1.0.",
+      "Duration: 30 minutes."
+    ]
+  },
+  "group": {
+    "safety_factor": 1.0,
+    "failsafe_mode": "safe_current",
+    "failsafe_peer_assumed_current": 6.0
+  },
+  "simulation": {
+    "duration": 1800,
+    "tick_interval": 1,
+    "nominal_voltage": 240
+  },
+  "supply": {
+    "max_pwr": 9600,
+    "live_pwr": 0
+  },
+  "peers": [
+    {
+      "id": "evse-001",
+      "min_current": 6,
+      "max_current": 40,
+      "voltage": 240,
+      "priority": 0,
+      "meter_offset_a": -0.5,
+      "ev": {
+        "battery_capacity_kwh": 130,
+        "initial_soc": 30,
+        "max_charge_rate_kw": 11.5
+      },
+      "initial": {
+        "online": true,
+        "vehicle": true
+      },
+      "events": []
+    },
+    {
+      "id": "evse-002",
+      "min_current": 6,
+      "max_current": 40,
+      "voltage": 240,
+      "priority": 0,
+      "meter_offset_a": 0.9,
+      "ev": {
+        "battery_capacity_kwh": 75,
+        "initial_soc": 30,
+        "max_charge_rate_kw": 11.5
+      },
+      "initial": {
+        "online": true,
+        "vehicle": true
+      },
+      "events": []
+    }
+  ]
+}

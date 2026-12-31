@@ -10,6 +10,7 @@
 #endif
 
 #include "debug.h"
+#include "emonesp.h"
 #include "loadsharing_peer_poller.h"
 #include "loadsharing_algorithm.h"
 #include "app_config.h"
@@ -1226,30 +1227,30 @@ std::vector<AllocationInput> LoadSharingPeerPoller::buildAllocationInputs() {
     }
   }
 
-  if (demanding_count > 1) {
-    inputs[0].max_current = applyLoadSharingDemandCap(
-      _selfDemandState,
-      inputs[0].max_current,
-      evse.getAmps(),
-      evse.getChargeCurrent(),
-      lastOffered(inputs[0].id),
-      inputs[0].min_current,
-      inputs[0].charging,
-      inputs[0].demanding);
+  // With nobody to share with there is nothing to release, so the caps reset.
+  bool sharing = demanding_count > 1;
 
-    size_t index = 1;
-    for (auto& pair : _connections) {
-      inputs[index].max_current = applyLoadSharingDemandCap(
-        pair.second.demandState,
-        inputs[index].max_current,
-        pair.second.statusCache.getAmp(),
-        pair.second.statusCache.getPilot(),
-        lastOffered(inputs[index].id),
-        inputs[index].min_current,
-        inputs[index].charging,
-        inputs[index].demanding);
-      index++;
-    }
+  inputs[0].max_current = applyLoadSharingDemandCap(
+    _selfDemandState,
+    inputs[0].max_current,
+    evse.getAmps(),
+    lastOffered(inputs[0].id),
+    inputs[0].min_current,
+    inputs[0].charging,
+    inputs[0].demanding && sharing);
+
+  size_t index = 1;
+  for (auto& pair : _connections) {
+    inputs[index].max_current = applyLoadSharingDemandCap(
+      pair.second.demandState,
+      inputs[index].max_current,
+      // Peers report "amp" scaled (mA), unlike evse.getAmps() above
+      pair.second.statusCache.getAmp() / AMPS_SCALE_FACTOR,
+      lastOffered(inputs[index].id),
+      inputs[index].min_current,
+      inputs[index].charging,
+      inputs[index].demanding && sharing);
+    index++;
   }
 
   return inputs;

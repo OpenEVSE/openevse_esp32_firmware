@@ -12,19 +12,30 @@
 #include "debug.h"
 #include "loadsharing_algorithm.h"
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
-constexpr double kDemandDetectMarginA = 0.25;
-constexpr double kDemandRecoveryMarginA = 0.25;
-constexpr uint8_t kDemandProbeInterval = 6;
+// How far a reported current may sit below the offered pilot while the EV is
+// still taken to be using all of it. Covers ammeter calibration error and EVs
+// that draw a little under the pilot; the proportional part covers gain error.
+constexpr double kDemandToleranceA = 1.5;
+constexpr double kDemandToleranceRatio = 0.10;
+
+// Allocation cycles to wait after an offer changes before trusting the gap
+// between it and the measured current: EVs ramp up slowly, and back off within
+// a few seconds.
 constexpr uint8_t kDemandOfferIncreaseHoldoff = 6;
+constexpr uint8_t kDemandOfferDecreaseHoldoff = 2;
+
+double demandTolerance(double offered_current) {
+  return std::max(kDemandToleranceA, offered_current * kDemandToleranceRatio);
+}
 
 void resetLoadSharingDemandState(LoadSharingDemandState& state) {
   state.active = false;
   state.demand_cap = 0.0;
-  state.probe_cycles = 0;
-  state.last_probe_measured = 0.0;
+  state.reference_gap = 0.0;
   state.detection_holdoff = 0;
 }
 
@@ -33,7 +44,6 @@ void resetLoadSharingDemandState(LoadSharingDemandState& state) {
 double applyLoadSharingDemandCap(LoadSharingDemandState& state,
                                  double configured_max,
                                  double measured_current,
-                                 double pilot_current,
                                  double offered_current,
                                  double min_current,
                                  bool charging,
@@ -42,6 +52,7 @@ double applyLoadSharingDemandCap(LoadSharingDemandState& state,
   if (!demanding || configured_max <= 0) {
     resetLoadSharingDemandState(state);
     state.was_charging = false;
+    state.last_offered = 0.0;
     return configured_max;
   }
 
@@ -55,62 +66,59 @@ double applyLoadSharingDemandCap(LoadSharingDemandState& state,
     return configured_max;
   }
 
-  if (state.last_offered > 0 &&
-      offered_current > (state.last_offered + 0.5)) {
-    state.detection_holdoff = kDemandOfferIncreaseHoldoff;
+  if (state.last_offered > 0) {
+    if (offered_current > state.last_offered + 0.5) {
+      state.detection_holdoff = kDemandOfferIncreaseHoldoff;
+    } else if (offered_current < state.last_offered - 0.5) {
+      state.detection_holdoff =
+        std::max(state.detection_holdoff, kDemandOfferDecreaseHoldoff);
+    }
   }
   state.last_offered = offered_current;
 
-  bool detect_allowed = true;
-  if (state.detection_holdoff > 0) {
+  bool settled = state.detection_holdoff == 0;
+  if (!settled) {
     state.detection_holdoff--;
-    detect_allowed = false;
   }
 
-  if (detect_allowed &&
-      pilot_current > min_current &&
-      measured_current > 0 &&
-      pilot_current > 0 &&
-      measured_current < (pilot_current - kDemandDetectMarginA)) {
-    if (!state.active || measured_current < state.demand_cap) {
-      state.demand_cap = measured_current;
+  const double tolerance = demandTolerance(offered_current);
+  // Whole amps: the pilot is an integer, so a fraction would be lost.
+  const double wanted = std::ceil(measured_current + tolerance);
+
+  if (state.active && state.demand_cap - measured_current < tolerance) {
+    // The EV is using what it was given: open the cap so it can take more.
+    // Not held off, so an EV that wants its share back climbs every cycle.
+    state.demand_cap = wanted;
+    state.reference_gap = state.demand_cap - measured_current;
+  } else if (settled && offered_current > min_current &&
+             (state.active || measured_current > 0)) {
+    // A gap that merely follows the offer down is an error in the measurement,
+    // not unused current. Cutting again on the same gap would ratchet the
+    // member to its minimum, so each further cut needs the gap to have grown.
+    const double gap = offered_current - measured_current;
+    if (gap > std::max(tolerance, state.reference_gap) + 1.0) {
+      state.active = true;
+      state.demand_cap = wanted;
+      state.reference_gap = gap;
+    } else if (state.active) {
+      state.reference_gap = std::min(state.reference_gap, gap);
     }
-    state.active = true;
-    state.probe_cycles = 0;
-    state.last_probe_measured = measured_current;
   }
 
-  if (state.active && state.demand_cap > 0) {
-    state.probe_cycles++;
-    if (state.probe_cycles >= kDemandProbeInterval) {
-      state.probe_cycles = 0;
-      if (measured_current >= (state.demand_cap + kDemandRecoveryMarginA)) {
-        resetLoadSharingDemandState(state);
-        return configured_max;
-      }
-      if (measured_current > (state.last_probe_measured + kDemandRecoveryMarginA)) {
-        state.demand_cap = measured_current;
-        state.last_probe_measured = measured_current;
-        resetLoadSharingDemandState(state);
-        return configured_max;
-      }
-      state.last_probe_measured = measured_current;
-    } else if (measured_current >= (state.demand_cap + kDemandRecoveryMarginA)) {
-      resetLoadSharingDemandState(state);
-      return configured_max;
-    }
-
-    // Never cap below the minimum offerable pilot: the EVSE cannot physically
-    // offer less than min_current, and doing so makes the shaper disable/sleep
-    // the port, which resets this state and produces an enable/disable limit
-    // cycle for near-full EVs drawing a sub-minimum taper trickle. Holding at
-    // min_current keeps the port charging steadily while still releasing the
-    // rest of its share to other members.
-    double floor = std::min(min_current, configured_max);
-    return std::max(floor, std::min(configured_max, state.demand_cap));
+  if (state.active && state.demand_cap >= configured_max) {
+    resetLoadSharingDemandState(state);
+  }
+  if (!state.active) {
+    return configured_max;
   }
 
-  return configured_max;
+  // Never cap below the minimum offerable pilot: the EVSE cannot physically
+  // offer less than min_current, and doing so makes the shaper disable/sleep
+  // the port, which resets this state and produces an enable/disable limit
+  // cycle for near-full EVs drawing a sub-minimum taper trickle. Holding at
+  // min_current keeps the port charging steadily while still releasing the
+  // rest of its share to other members.
+  return std::max(std::min(min_current, configured_max), state.demand_cap);
 }
 
 std::vector<LoadSharingAllocation> computeAllocations(

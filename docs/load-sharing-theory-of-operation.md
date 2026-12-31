@@ -339,27 +339,35 @@ member's `max_current` is adjusted through a persistent
 `LoadSharingDemandState` when the EV draws less than its last offered
 allocation:
 
-1. **Detect (immediate downward)**: if the pilot is above the member minimum and
-   `measured_current < pilot_current − 0.25`, set `demand_cap = measured_current`
-   and mark the state active. Detection is suppressed briefly after the offered
-   allocation increases so ramp-up transients are not mistaken for a hard ceiling.
-2. **Sticky cap**: while active, keep `effective_max = min(configured_max,
-   demand_cap)` even when integer pilot quantization would clear a stateless
-   `measured < pilot − 0.25` check on the next cycle. The cap is floored at
-   `min_current`: an EVSE cannot physically offer below its minimum pilot, so a
-   near-full EV drawing a sub-minimum taper trickle is held at `min_current`
-   rather than driven below it (which would make the shaper disable the port and
-   restart an enable/disable limit cycle). The unused portion of its share is
-   still released to other members.
-3. **Recovery**: release the cap when measured current tracks the offered
-   allocation again (`measured ≥ offered − 0.25` and `measured ≥ demand_cap −
-   0.25`).
-4. **Bounded probe**: every 6 allocation cycles (30 s at the 5 s cadence),
-   sample whether measured current has risen above the capped ceiling. A probe
-   does not bump the offered allocation; it only releases the cap when measured
-   demand has genuinely recovered.
-5. **Reset**: clear demand state when the member disconnects, leaves charging,
-   or begins a new charging session.
+The measured current is only approximate: ammeters are commonly out of
+calibration by up to an amp or so, and some EVs draw slightly under the pilot.
+A shortfall of that size must never count as unused current. (It once did:
+a station reading 0.5 A low was cut to its reading, read 0.5 A below *that*,
+and was walked down to its 6 A minimum while the other took the rest.)
+
+`tolerance = max(1.5 A, 10% of the offer)`. All quantities below are in amps;
+peers publish `amp` in mA, so the poller converts it first.
+
+1. **Detect**: if the last offer exceeds the measured current by more than
+   `tolerance + 1`, cap the member at `ceil(measured + tolerance)`. Caps are
+   whole amps because the pilot is. Detection waits 6 cycles after the offer
+   rises and 2 after it falls, so an EV still ramping is not misjudged.
+2. **Cut again only on a growing gap**: while capped, a further cut needs the
+   shortfall to be 1 A more than the one already accounted for. A tapering EV's
+   shortfall grows; a metering error's just follows the offer down. So even an
+   error larger than the tolerance costs one small cut, not a ratchet.
+3. **Reclaim**: when the measured current comes within `tolerance` of the cap,
+   the cap is raised to `ceil(measured + tolerance)`, every cycle, until the
+   member is back at its fair share. The headroom above the measured current is
+   what lets an EV show that it wants more. The price is that a member with a
+   partly limited EV keeps up to `tolerance + 1` (2.5–3 A at a 20 A offer) that
+   it does not use.
+4. **Floor**: the cap is never below `min_current`: an EVSE cannot physically
+   offer below its minimum pilot, so a near-full EV drawing a sub-minimum taper
+   trickle is held at `min_current` rather than driven below it (which would
+   make the shaper disable the port and restart an enable/disable limit cycle).
+5. **Reset**: clear demand state when the member disconnects, leaves or enters
+   charging, or no other member is demanding.
 
 This prevents over-allocating to a member whose EV is not using its full pilot
 (taper, EV current limit, aux load, etc.), freeing budget for other members
@@ -694,9 +702,13 @@ the basis for test assertions.
 
 ### 10.9  Undrawn Pilot Redistribution
 
-> **INV-10**: When a member's EV is drawing less than its pilot (for any
-> reason — taper, EV current limit, aux load, etc.), the freed budget MUST be
-> redistributed to other demanding members within one allocation cycle (≤5 s).
+> **INV-10**: When a member's EV is drawing less than its offer by more than
+> the metering tolerance (for any reason — taper, EV current limit, aux load,
+> etc.), the freed budget MUST be redistributed to other demanding members
+> within one allocation cycle (≤5 s) of the offer having settled (§5.3).
+>
+> **INV-10a**: A constant ammeter error MUST NOT walk a member down to its
+> minimum, and a member whose EV wants more MUST climb back to its fair share.
 
 ### 10.10  Allocation Stability
 
@@ -734,6 +746,8 @@ algorithm using scenario JSON files from `divert_sim/data/scenarios/`.
 | `loadsharing_ev_finish_aux_resume` | EV finishes then resumes | Finished EV goes to connected/0 A; at t=1800 resumes charging. |
 | `loadsharing_connected_min_no_budget` | Connected min outside budget | Connected peer gets 6 A (connected_min), draws 0 A; charging peer gets >25 A. |
 | `loadsharing_priority_wins` | Priority under scarcity | Higher-priority peer (lower value) wins min_subset over lower-id peer. |
+| `loadsharing_meter_error` | Ammeters reading 0.5 A low / 0.9 A high | Both EVs hold 20 A of 40 A. |
+| `loadsharing_yield_and_reclaim` | EV wants 8 A, then 28 A | Other EV gets ≥29 A, then both hold 20 A within 60 s. |
 | `loadsharing_scarcity_rotation` | Equal-priority rotation | Exactly one 6 A winner per tick; winner rotates every 1800 s. |
 
 ### 11.2  Additional Scenario Files (Not Yet Tested)
