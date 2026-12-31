@@ -10,6 +10,7 @@
 #include "ota_signing.h"
 #include "ota_url_allow.h"
 #include "flash_migrate.h"
+#include "loop_wdt.h"
 #include <MongooseHttpClient.h>
 #include <Update.h>
 #ifndef EPOXY_DUINO
@@ -128,7 +129,7 @@ static unsigned long otaWdtSuspendedAt = 0;
 void ota_wdt_suspend()
 {
   if(!otaWdtSuspended) {
-    disableLoopWDT();
+    loop_wdt_hold();
     otaWdtSuspended = true;
     otaWdtSuspendedAt = millis();
   }
@@ -137,7 +138,7 @@ void ota_wdt_suspend()
 void ota_wdt_resume()
 {
   if(otaWdtSuspended) {
-    enableLoopWDT();
+    loop_wdt_release();
     otaWdtSuspended = false;
     DEBUG_PORT.printf("OTA: TLS handshake took %lu ms\n", millis() - otaWdtSuspendedAt);
   }

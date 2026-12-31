@@ -2981,6 +2981,7 @@ void web_server_event(JsonDocument &event)
     JsonDocument part;
     if(ws_field_filter_apply(filter->fields, event, part)) {
       String partJson;
+      partJson.reserve(measureJson(part) + 1);
       serializeJson(part, partJson);
       to->send(partJson);
       filter->lastSent = now;
