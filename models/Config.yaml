@@ -156,8 +156,10 @@ properties:
     maximum: 2
   scale:
     type: integer
+    description: Ammeter scale factor. May be set without `offset`, which is then kept.
   offset:
     type: integer
+    description: Ammeter offset, in mA, subtracted from the scaled reading. May be set without `scale`, which is then kept.
   default_current:
     type: integer
     description: >-
