@@ -34,37 +34,42 @@ struct LoadSharingRotationState {
 
 /**
  * @brief Persistent per-member demand cap for under-drawing EVs.
- *
- * Retains a detected acceptance ceiling across allocation recomputations so
- * integer pilot quantization cannot release and re-apply the cap every cycle.
  */
 struct LoadSharingDemandState {
   bool active = false;
-  double demand_cap = 0.0;
+  double demand_cap = 0.0;       // Most this member is offered while active (whole amps)
+  double reference_gap = 0.0;    // Offered minus measured that is already accounted for
   bool was_charging = false;
-  uint8_t probe_cycles = 0;
-  double last_probe_measured = 0.0;
   double last_offered = 0.0;
   uint8_t detection_holdoff = 0;
 };
 
 /**
- * @brief Apply the underutilized-pilot demand cap with hysteresis and probing.
+ * @brief Cap a member at what its EV is using, so others can have the rest.
+ *
+ * The measured current is not exact: ammeters are out of calibration by up to
+ * an amp or so, and some EVs draw a little under the pilot. So:
+ *  - a shortfall within a tolerance (1.5 A, or 10% of the offer if larger) is
+ *    never treated as unused current;
+ *  - the cap always sits at least that tolerance above the measured current,
+ *    so an EV that wants more draws into the headroom and the cap opens again,
+ *    up to the member's fair share;
+ *  - a member is only cut further if its shortfall grows. One that merely
+ *    follows the offer down is not cut a second time, however large its error.
  *
  * @param state Per-member demand state persisted by the caller
  * @param configured_max Member's configured maximum current (amps)
- * @param measured_current Measured charge current (amps)
- * @param pilot_current Active pilot current at the EVSE (amps)
+ * @param measured_current Measured charge current (amps, not the mA of /status)
  * @param offered_current Previous allocation target offered to this member (amps)
  * @param min_current Member minimum current (amps)
  * @param charging True when the member is actively charging (state C)
- * @param demanding True when the member wants current (vehicle connected, online)
+ * @param demanding True when the member wants current (vehicle connected,
+ *        online) and there is another member to share with
  * @return Effective max_current for allocation input
  */
 double applyLoadSharingDemandCap(LoadSharingDemandState& state,
                                  double configured_max,
                                  double measured_current,
-                                 double pilot_current,
                                  double offered_current,
                                  double min_current,
                                  bool charging,

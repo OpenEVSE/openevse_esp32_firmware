@@ -1197,12 +1197,14 @@ bool config_deserialize(JsonDocument &doc)
     }
   }
 
-  if(!doc["scale"].isNull() && !doc["offset"].isNull())
+  // The controller sets both in one command ($SA), but a client may send either
+  // alone (the web UI saves one field at a time). Keep the other as it is.
+  if(!doc["scale"].isNull() || !doc["offset"].isNull())
   {
-    long scale = doc["scale"];
-    long offset = doc["offset"];
+    long scale = doc["scale"].isNull() ? evse.getCurrentSensorScale() : doc["scale"].as<long>();
+    long offset = doc["offset"].isNull() ? evse.getCurrentSensorOffset() : doc["offset"].as<long>();
     if(scale != evse.getCurrentSensorScale() || offset != evse.getCurrentSensorOffset()) {
-      evse.configureCurrentSensorScale(doc["scale"], doc["offset"]);
+      evse.configureCurrentSensorScale(scale, offset);
       config_modified = true;
       DBUGLN("scale changed");
       evse.getAmmeterSettings();

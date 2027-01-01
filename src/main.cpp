@@ -87,6 +87,7 @@
 #include "evse_man.h"
 #include "scheduler.h"
 #include "loadsharing_discovery_task.h"
+#include "loadsharing_peer_client.h"
 #include "loadsharing_peer_poller.h"
 #include "loadsharing_types.h"
 #ifndef ENABLE_TSDB
@@ -142,11 +143,14 @@ static const char *lvgl_capture_dir = nullptr;
 #endif
 #endif
 
-#if defined(ESP32) && defined(ENABLE_FLASH_MIGRATE)
-// The flash-repartition migration writes to flash from deep inside the mongoose
-// + mbedTLS receive path (loop -> Mongoose.poll -> SSL_read -> onBody ->
-// esp_flash_write). That call chain overflows the default 8KB Arduino loop-task
-// stack and panics mid-stream, so give the loop task more headroom.
+#if defined(ESP32) && !defined(EPOXY_DUINO)
+// Two paths run mbedTLS or flash work deep inside loop -> Mongoose.poll -> the
+// web server's handlers, and overflow the default 8KB Arduino loop-task stack:
+//  - generating a self-signed certificate, on every board (mbedTLS's ECDSA
+//    signing; seen on the S3, crash service #42 and #43);
+//  - the flash-repartition migration, where it is compiled in, which panicked
+//    mid-stream writing flash from the receive path.
+// Native builds define ESP32 too, but have no loop task.
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #endif
 
@@ -314,7 +318,7 @@ void setup()
   // Initialise Mongoose networking library
   Mongoose.begin();
   Mongoose.setRootCaCallback([]() -> const char *{
-    return certs.getRootCa();
+    return loadSharingPeerTlsStarting() ? "" : certs.getRootCa();
   });
   DBUGF("After Mongoose.begin: %d", ESPAL.getFreeHeap());
 

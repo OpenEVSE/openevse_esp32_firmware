@@ -140,6 +140,7 @@ bool Scenario::loadFromFile(const std::string &path)
       p.initial_request_current = ev["request_current"] | true;
       p.initial_aux_load_kw = ev["aux_load_kw"] | 0.0;
     }
+    p.meter_offset_a = pj["meter_offset_a"] | 0.0;
 
     JsonObjectConst init = pj["initial"].as<JsonObjectConst>();
     if (!init.isNull()) {

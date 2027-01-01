@@ -57,6 +57,13 @@ public:
   // Returns amps (0 if not charging).
   double actualCurrent() const;
 
+  // Ammeter calibration error (amps): what the EVSE reports minus the truth.
+  double meter_offset_a = 0.0;
+
+  // The current the EVSE reports, i.e. actualCurrent() seen through an
+  // imperfectly calibrated ammeter. This is all the allocator can know.
+  double measuredCurrent() const;
+
   // Integrate SoC over `dt_seconds` using `actualCurrent()`. Caps at 100%.
   void tick(double dt_seconds);
 

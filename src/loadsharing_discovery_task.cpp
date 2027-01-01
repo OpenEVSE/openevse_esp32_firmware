@@ -4,6 +4,7 @@
 
 #include "debug.h"
 #include "loadsharing_discovery_task.h"
+#include "loadsharing_peer_endpoint.h"
 #include "loadsharing_types.h"
 #include "app_config.h"
 #include "net_manager.h"
@@ -283,6 +284,19 @@ bool LoadSharingDiscoveryTask::pollAsyncQuery() {
         String value = normalizeTxtField(String(txt.second.c_str()));
         if (!key.isEmpty()) {
           peer.txtRecords[key] = value;
+        }
+      }
+
+      // Reach a peer over plain HTTP when it serves that too. Everything below
+      // builds the peer's address from its port and ssl record.
+      auto sslTxt = peer.txtRecords.find("ssl");
+      auto httpPortTxt = peer.txtRecords.find("http_port");
+      if (sslTxt != peer.txtRecords.end() && httpPortTxt != peer.txtRecords.end()) {
+        uint16_t httpPort = loadsharing_peer_http_port(sslTxt->second.c_str(),
+                                                       httpPortTxt->second.c_str());
+        if (httpPort != 0) {
+          peer.port = httpPort;
+          sslTxt->second = "0";
         }
       }
 

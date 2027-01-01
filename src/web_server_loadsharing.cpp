@@ -24,22 +24,19 @@
 
 typedef const __FlashStringHelper *fstr_t;
 
-// HTTP client for reciprocal peer sync requests
-static MongooseHttpClient loadSharingHttpClient;
-
 /**
  * @brief Fire-and-forget async HTTP request to sync peer group membership.
  * Used to add or remove the local device on a remote peer's group.
  */
 static void syncPeerGroupMembership(const String &peerHost, const String &jsonBody)
 {
-  String baseUrl = "http://" + peerHost;
+  String baseUrl = loadSharingPeerPoller.getPeerBaseUrl(peerHost);
   DBUGF("[LoadSharing] Reciprocal sync POST %s: %s", baseUrl.c_str(), jsonBody.c_str());
 
   loadSharingAuthorisePeerRequest(baseUrl, "POST", "/loadsharing/peers", jsonBody,
                                   [peerHost, baseUrl, jsonBody](const String &authorization) {
     String url = baseUrl + "/loadsharing/peers";
-    MongooseHttpClientRequest *req = loadSharingHttpClient.beginRequest(url.c_str());
+    MongooseHttpClientRequest *req = loadSharingBeginPeerRequest(url);
     req->setMethod(HTTP_POST);
     req->setContentType("application/json");
     req->setContent(jsonBody.c_str());

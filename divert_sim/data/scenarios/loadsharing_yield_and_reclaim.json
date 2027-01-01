@@ -1,0 +1,71 @@
+{
+  "meta": {
+    "id": "loadsharing_yield_and_reclaim",
+    "title": "Load Sharing Yield And Reclaim",
+    "category": "loadsharing",
+    "profile": "default",
+    "description": [
+      "Station 1's EV only wants 8 A at first, so station 2 should be given the rest of the 40 A circuit.",
+      "At 15 minutes station 1's EV asks for 28 A and must climb back to its fair 20 A share.",
+      "Ammeters read 0.5 A low and 0.9 A high.",
+      "Duration: 30 minutes."
+    ]
+  },
+  "group": {
+    "safety_factor": 1.0,
+    "failsafe_mode": "safe_current",
+    "failsafe_peer_assumed_current": 6.0
+  },
+  "simulation": {
+    "duration": 1800,
+    "tick_interval": 1,
+    "nominal_voltage": 240
+  },
+  "supply": {
+    "max_pwr": 9600,
+    "live_pwr": 0
+  },
+  "peers": [
+    {
+      "id": "evse-001",
+      "min_current": 6,
+      "max_current": 40,
+      "voltage": 240,
+      "priority": 0,
+      "meter_offset_a": -0.5,
+      "ev": {
+        "battery_capacity_kwh": 130,
+        "initial_soc": 30,
+        "max_charge_rate_kw": 1.92
+      },
+      "initial": {
+        "online": true,
+        "vehicle": true
+      },
+      "events": [
+        {
+          "time": 900,
+          "aux_load_kw": 4.8
+        }
+      ]
+    },
+    {
+      "id": "evse-002",
+      "min_current": 6,
+      "max_current": 40,
+      "voltage": 240,
+      "priority": 0,
+      "meter_offset_a": 0.9,
+      "ev": {
+        "battery_capacity_kwh": 75,
+        "initial_soc": 30,
+        "max_charge_rate_kw": 11.5
+      },
+      "initial": {
+        "online": true,
+        "vehicle": true
+      },
+      "events": []
+    }
+  ]
+}

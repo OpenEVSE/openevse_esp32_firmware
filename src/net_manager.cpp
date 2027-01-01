@@ -712,8 +712,10 @@ void NetManagerTask::updateMdns()
   const bool running = web_server_is_running();
   const bool ssl = web_server_is_https();
   const uint16_t port = web_server_port();
+  // Load sharing peers use plain HTTP where they can (loadsharing_peer_endpoint.h)
+  const uint16_t http_port = ssl ? web_server_http_port() : 0;
   String signature = esp_hostname + ":" + _ipaddress + ":" + String(port) +
-                     (running ? (ssl ? ":ssl" : ":http") : ":idle") + (isWifiModeAp() ? ":ap" : "");
+                     (running ? (ssl ? ":ssl" + String(http_port) : String(":http")) : String(":idle")) + (isWifiModeAp() ? ":ap" : "");
   if (Mdns.isActive() && signature == _mdnsConfig) return;
 
   // One Mongoose listener handles hostname resolution, advertising and browsing.
@@ -725,7 +727,9 @@ void NetManagerTask::updateMdns()
         Mdns.addServiceTxt("_openevse._tcp", "type", buildenv.c_str()) &&
         Mdns.addServiceTxt("_openevse._tcp", "version", currentfirmware.c_str()) &&
         Mdns.addServiceTxt("_openevse._tcp", "id", ESPAL.getLongId().c_str()) &&
-        Mdns.addServiceTxt("_openevse._tcp", "ssl", ssl ? "1" : "0")))) {
+        Mdns.addServiceTxt("_openevse._tcp", "ssl", ssl ? "1" : "0") &&
+        (0 == http_port ||
+         Mdns.addServiceTxt("_openevse._tcp", "http_port", String(http_port).c_str()))))) {
 #if defined(ENABLE_OTA) && !defined(EPOXY_DUINO)
     // Match ArduinoOTA's discovery contract without starting its IDF responder.
     if (!Mdns.addService("_arduino._tcp", 3232) ||
