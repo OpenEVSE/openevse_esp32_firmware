@@ -94,6 +94,8 @@ private:
   // Track which event-indices have already fired.
   size_t _next_event_idx = 0;
   bool _divert_samples = true;
+  // False after a {"live_pwr_samples": false} event: the shaper's live feed stops.
+  bool _live_pwr_samples = true;
 };
 
 } // namespace sim
